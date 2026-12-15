@@ -541,16 +541,10 @@ export class TableView {
       c.fillStyle = color;
       c.fill(poly(pts));
     };
-    strip([[14, 270], [52, 270], [52, 430], [108, 556], [78, 596], [14, 430]], "rgba(60,200,120,0.22)");
+    void strip;
 
     this.labels = () => {
-      label(c, "ORBIT", 150, 686, 15, "#7df0a8", -34, 1);
-      label(c, "QUESTS", 250, 600, 13, "#ff8f84", 66, 1);
-      label(c, "RAMP", 340, 668, 15, "#8fd2ff", 7, 1);
-      label(c, "DUNGEON", 372, 610, 13, "#dcb0ff", -73, 1);
-      label(c, "BANNERS", 204, 424, 12, "#ffd27a", 60, 1);
       label(c, "THE ROUND TABLE", T.RING.x, T.RING.y + T.RING.r + 50, 11, "#f0c14b", 0, 1);
-      label(c, "BONUS", T.MID, 646, 11, "#fff3d6", 0, 3);
     };
   }
 
@@ -582,11 +576,6 @@ export class TableView {
         c.stroke();
       }
     };
-    band([186, 716], [90, 572], 16, 20, "rgba(20,110,60,0.55)", "#58e08c");
-    band([236, 652], [156, 468], 14, 30, "rgba(130,20,34,0.55)", "#ff6a5c");
-    band([310, 716], [326, 580], 16, 22, "rgba(20,70,160,0.6)", "#6cc4ff");
-    band([356, 656], [436, 400], 12, 20, "rgba(84,30,130,0.6)", "#cf93ff");
-    band([240, 486], [140, 316], 10, 22, "rgba(140,90,10,0.5)", "#ffc64d");
     // Studs along the walls and round the lower playfield.
     const stud = (x: number, y: number, rr = 3) => {
       const g = c.createRadialGradient(x - 1, y - 1, 0.2, x, y, rr);
@@ -601,19 +590,6 @@ export class TableView {
     for (let y = 300; y < 420; y += 24) { stud(24, y); stud(42, y); }
     for (let y = 440; y < 760; y += 32) stud(480, y);
     for (let x = 180; x <= 330; x += 30) stud(x, 1004, 2.4);
-    // Torches: a bracket and a flame.
-    for (const [x, y] of [[150, 220], [392, 220], [120, 760], [mx(120), 760], [226, 470], [300, 380]]) {
-      c.fillStyle = "#5a3a1c";
-      c.fillRect(x - 2, y, 4, 14);
-      const f = c.createRadialGradient(x, y - 4, 1, x, y - 6, 12);
-      f.addColorStop(0, "#fff6c4");
-      f.addColorStop(0.4, "#ffb02e");
-      f.addColorStop(1, "rgba(255,80,20,0)");
-      c.fillStyle = f;
-      c.beginPath();
-      c.ellipse(x, y - 6, 8, 13, 0, 0, 7);
-      c.fill();
-    }
     // Chequered edging beside the inlanes and along the top lanes.
     for (const f of [(x: number) => x, mx]) {
       for (let i = 0; i < 9; i++) {
@@ -626,12 +602,6 @@ export class TableView {
       c.fillRect(202 + i * 8.6, 184, 8.6, 6);
     }
     label(c, "SKILL", 270, 100, 11, "#ffd75e", 0, 2);
-    label(c, "SPINNER", 33, 420, 7, "#7df0a8", 90, 1);
-    label(c, "RESCUE", 32, 900, 7, "#ff8f84", 90, 1);
-    label(c, "RESCUE", mx(32), 900, 7, "#ff8f84", -90, 1);
-    label(c, "1500", 74, 862, 7, "#8fd2ff", 0, 0);
-    label(c, "1500", mx(74), 862, 7, "#8fd2ff", 0, 0);
-    label(c, "25,000", 270, 204, 8, "#fff3d6", 0, 1);
   }
 
   /** Shields and trim on top of the plastics. */
@@ -836,7 +806,7 @@ export class TableView {
   }
 
   private ball(c: CanvasRenderingContext2D, b: Ball, h: number) {
-    const R = T.BALL_R;
+    const R = T.BALL_R * 1.12;
     const [x, y] = up(b.x, b.y, R + h);
     c.fillStyle = "rgba(0,0,0,0.45)";
     c.beginPath();
@@ -967,16 +937,16 @@ export class TableView {
       place();
       // Red rubber round a cream bat.
       c.fillStyle = t > 0.2 && t < 0.8 ? (t > 0.6 ? "#e8404a" : "#a0141e") : "#b5ab84";
-      c.fill(shape(t > 0.2 && t < 0.8 ? 0 : -1.5));
+      c.fill(shape(t > 0.2 && t < 0.8 ? 1.5 : 0));
     }, () => {
       place();
       c.fillStyle = "#d4242e";
-      c.fill(shape(0));
+      c.fill(shape(1.5));
       const g = c.createLinearGradient(0, -8, 0, 8);
       g.addColorStop(0, "#fffbe8");
       g.addColorStop(1, "#d8cfa6");
       c.fillStyle = g;
-      c.fill(shape(-2.6));
+      c.fill(shape(-1.4));
       c.fillStyle = "#b3202a";
       c.beginPath();
       c.moveTo(14, -2.4);

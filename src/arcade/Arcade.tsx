@@ -1,38 +1,49 @@
 import { useEffect, useRef, useState } from "react";
 import { GLYPH } from "../game/panel";
+import roomUrl from "./room.png";
 
 /**
- * The opening scene: a small pixel-art arcade. The player walks in through the door, wanders
- * between the cabinets, and starts the game by walking up to the pinball machine.
- * Everything is drawn with filled rectangles on a 320 by 180 canvas and shown with hard pixels.
+ * The opening scene: the arcade. The room is the picture the project's owner drew, shown pixel for
+ * pixel; the player walks in from the stairs, wanders between the cabinets, and starts the game by
+ * walking up to the pinball machine. One unit here is one pixel of that drawing (four screen pixels).
  */
-const W = 320;
-const H = 180;
-const WALL = 66; // the back wall ends and the floor begins here
+const W = 183;
+const H = 183;
+const PX = 4; // the drawing is stored at four times its own pixel size
+const INK = "#0d0a14";
+/** The floor's edges: the back wall, and the side wall that runs down to the left. */
+const WALL = 105;
+const leftEdge = (y: number) => 46 - (y - 110);
 
 type Box = { x: number; y: number; w: number; h: number };
-/** Where the pinball machine stands, and the patch of floor in front of it that starts the game. */
-const MACHINE = { x: 70, y: 52 };
-const PLAY_SPOT: Box = { x: MACHINE.x - 4, y: 106, w: 34, h: 16 };
+type Ctx = CanvasRenderingContext2D;
+const P = (c: Ctx, x: number, y: number, w: number, h: number, col: string) => {
+  c.fillStyle = col;
+  c.fillRect(Math.round(x), Math.round(y), w, h);
+};
 
-const CABINETS = [
-  { x: 132, y: 44, body: "#2f4a8a", trim: "#ffcf3a", game: 0 },
-  { x: 164, y: 44, body: "#8a2f5a", trim: "#5af0ff", game: 1 },
-  { x: 196, y: 44, body: "#2f7a5a", trim: "#ff7a3a", game: 2 },
-  { x: 228, y: 44, body: "#5a3a9a", trim: "#9aff5a", game: 3 },
-  { x: 180, y: 106, body: "#8a5a2f", trim: "#ff5a8a", game: 1 },
-  { x: 214, y: 106, body: "#2f4a8a", trim: "#ffcf3a", game: 2 },
-  { x: 248, y: 106, body: "#7a2f8a", trim: "#5af0ff", game: 0 },
+/** Things standing on the floor: the part of the picture they cover, and the floor line they stand on. */
+const PROPS: (Box & { base: number })[] = [
+  { x: 56, y: 74, w: 29, h: 43, base: 117 }, // the pinball machine
+  { x: 139, y: 79, w: 27, h: 40, base: 119 },
+  { x: 171, y: 79, w: 12, h: 40, base: 119 },
+  { x: 75, y: 127, w: 28, h: 40, base: 167 },
+  { x: 107, y: 127, w: 28, h: 40, base: 167 },
+  { x: 139, y: 127, w: 28, h: 40, base: 167 },
 ];
-/** What the player cannot walk through: the feet of each machine. */
+/** What the player cannot walk through: the foot of each machine. */
 const SOLID: Box[] = [
-  ...CABINETS.map((c) => ({ x: c.x - 1, y: c.y + 30, w: 26, h: 12 })),
-  { x: MACHINE.x - 2, y: WALL - 2, w: 30, h: 40 },
-  { x: 272, y: WALL - 2, w: 48, h: 26 }, // the prize counter
-  { x: 20, y: WALL - 2, w: 18, h: 14 }, // the plant
+  { x: 54, y: 100, w: 33, h: 17 },
+  { x: 136, y: 108, w: 47, h: 12 },
+  { x: 72, y: 157, w: 33, h: 10 },
+  { x: 104, y: 157, w: 33, h: 10 },
+  { x: 136, y: 157, w: 33, h: 10 },
 ];
+const MACHINE: Box = { x: 56, y: 74, w: 29, h: 43 };
+const PLAY_SPOT: Box = { x: 50, y: 117, w: 34, h: 12 };
+const FOCUS = { x: 70, y: 96 };
 
-function text(c: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, scale = 1) {
+function text(c: Ctx, s: string, x: number, y: number, color: string, scale = 1) {
   c.fillStyle = color;
   for (let i = 0; i < s.length; i++) {
     const g = GLYPH[s[i]] ?? GLYPH[" "];
@@ -40,210 +51,49 @@ function text(c: CanvasRenderingContext2D, s: string, x: number, y: number, colo
   }
 }
 
-function drawRoom(c: CanvasRenderingContext2D, t: number) {
-  const R = (x: number, y: number, w: number, h: number, col: string) => {
-    c.fillStyle = col;
-    c.fillRect(Math.round(x), Math.round(y), w, h);
-  };
-  // Back wall: panelled, with a neon strip and a skirting board.
-  R(0, 0, W, WALL, "#241640");
-  for (let x = 0; x < W; x += 32) R(x, 0, 1, WALL, "#1b1032");
-  R(0, 0, W, 6, "#150c28");
-  R(0, WALL - 5, W, 5, "#3a2462");
-  R(0, WALL - 6, W, 1, "#5a3a92");
-  // Floor: two-tone tiles with a worn highlight on each.
-  for (let ty = 0; ty * 12 + WALL < H; ty++) {
-    for (let tx = 0; tx * 16 < W; tx++) {
-      const x = tx * 16;
-      const y = WALL + ty * 12;
-      R(x, y, 16, 12, (tx + ty) % 2 ? "#3a3d4c" : "#32343f");
-      R(x, y, 16, 1, "#454859");
-      R(x, y, 1, 12, "#2a2b35");
-    }
-  }
-  // Pools of light under the ceiling lamps.
-  c.globalAlpha = 0.1;
-  for (const [x, y, w] of [[84, 118, 58], [200, 96, 70], [200, 156, 80], [40, 150, 50]]) {
-    c.fillStyle = "#c9a8ff";
-    c.beginPath();
-    c.ellipse(x, y, w / 2, w / 5, 0, 0, 7);
-    c.fill();
-  }
-  c.globalAlpha = 1;
-  // The way in: an open door on the left wall with daylight spilling across the floor.
-  R(0, 84, 5, 46, "#ffd9a0");
-  R(0, 82, 6, 2, "#6a4a2a");
-  R(5, 84, 1, 46, "#6a4a2a");
-  c.globalAlpha = 0.16;
-  c.fillStyle = "#ffd9a0";
-  c.beginPath();
-  c.moveTo(5, 100);
-  c.lineTo(52, 108);
-  c.lineTo(60, 136);
-  c.lineTo(5, 130);
-  c.fill();
-  c.globalAlpha = 1;
-  // A welcome mat.
-  R(8, 108, 16, 20, "#7a2a3a");
-  R(9, 109, 14, 18, "#a23a4a");
-
-  // Neon sign over the room. It flickers now and then.
-  const flick = Math.sin(t * 13) > -0.96 ? 1 : 0.35;
-  c.globalAlpha = flick;
-  text(c, "ARCADE", 142, 12, "#ff4fd8", 2);
-  c.globalAlpha = 0.25 * flick;
-  R(138, 8, 80, 22, "#ff4fd8");
-  c.globalAlpha = 1;
-  R(138, 30, 80, 1, "#7a2a6a");
-  // Posters.
-  R(250, 14, 18, 24, "#102a4a");
-  R(252, 16, 14, 12, "#ffcf3a");
-  R(254, 30, 10, 2, "#5af0ff");
-  R(254, 34, 7, 2, "#5af0ff");
-  R(284, 12, 20, 16, "#4a1030");
-  R(288, 15, 12, 3, "#ff7a3a");
-  R(288, 20, 8, 3, "#9aff5a");
-  // An arrow of bulbs pointing down at the pinball machine.
-  for (let i = 0; i < 5; i++) {
-    const on = Math.floor(t * 6) % 5 === i;
-    R(MACHINE.x + 10, 8 + i * 6, 4, 4, on ? "#5af0ff" : "#1f5a6a");
-  }
-  R(MACHINE.x + 6, 34, 12, 2, "#5af0ff");
-  R(MACHINE.x + 8, 36, 8, 2, "#5af0ff");
-  R(MACHINE.x + 10, 38, 4, 2, "#5af0ff");
-  // A plant by the door and the prize counter on the right.
-  R(24, 62, 10, 10, "#7a4a2a");
-  R(22, 48, 14, 16, "#2f8a4a");
-  R(25, 44, 8, 6, "#3fae5c");
-  R(20, 54, 4, 6, "#3fae5c");
-  R(272, 58, 48, 22, "#4a2a6a");
-  R(272, 58, 48, 3, "#7a4aa8");
-  R(272, 80, 48, 6, "#2a1840");
-  for (let i = 0; i < 4; i++) R(277 + i * 10, 48, 6, 10, ["#ff5a8a", "#ffcf3a", "#5af0ff", "#9aff5a"][i]);
-}
-
-/** An upright cabinet, seen from the front and a little above. */
-function drawCabinet(c: CanvasRenderingContext2D, cab: (typeof CABINETS)[number], t: number) {
-  const R = (x: number, y: number, w: number, h: number, col: string) => {
-    c.fillStyle = col;
-    c.fillRect(cab.x + x, cab.y + y, w, h);
-  };
-  c.fillStyle = "rgba(0,0,0,0.35)";
-  c.fillRect(cab.x + 2, cab.y + 40, 26, 4);
-  R(0, 0, 24, 42, "#14101c");
-  R(1, 1, 22, 40, cab.body);
-  R(21, 1, 2, 40, "#00000055");
-  R(1, 1, 22, 6, cab.trim); // marquee
-  R(3, 3, 18, 2, "#ffffff");
-  R(3, 9, 18, 14, "#05060c"); // screen
-  // Each cabinet plays a tiny loop of its own.
-  const f = Math.floor(t * 4);
-  if (cab.game === 0) {
-    for (let i = 0; i < 4; i++) R(5 + i * 4, 11 + ((f + i) % 3), 2, 2, "#9aff5a");
-    R(5 + (f % 12), 20, 4, 1, "#ffffff");
-  } else if (cab.game === 1) {
-    R(4 + (f % 14), 12, 3, 3, "#ffcf3a");
-    for (let i = 0; i < 5; i++) R(5 + i * 3, 18, 1, 1, "#ff5a8a");
-  } else if (cab.game === 2) {
-    R(4, 19 - (f % 6), 2, 3, "#5af0ff");
-    R(18, 13 + (f % 6), 2, 3, "#5af0ff");
-    R(6 + ((f * 2) % 11), 14 + (f % 5), 1, 1, "#ffffff");
-  } else {
-    for (let i = 0; i < 3; i++) R(5 + i * 6, 11, 4, 3, ["#ff5a8a", "#ffcf3a", "#5af0ff"][(i + f) % 3]);
-    R(11, 19, 3, 2, "#ffffff");
-  }
-  R(3, 9, 18, 1, "#ffffff22");
-  R(0, 24, 24, 5, "#201a2c"); // control panel
-  R(5, 25, 2, 2, "#ff3a3a");
-  R(4, 24, 1, 1, "#ffffff");
-  R(13, 26, 2, 2, "#ffcf3a");
-  R(17, 26, 2, 2, "#5af0ff");
-  R(9, 33, 6, 4, "#0c0a12"); // coin door
-  R(11, 34, 2, 1, "#ffcf3a");
-}
-
-function drawPinball(c: CanvasRenderingContext2D, t: number, near: boolean) {
-  const { x, y } = MACHINE;
-  const R = (dx: number, dy: number, w: number, h: number, col: string) => {
-    c.fillStyle = col;
-    c.fillRect(x + dx, y + dy, w, h);
-  };
-  c.fillStyle = "rgba(0,0,0,0.35)";
-  c.fillRect(x + 1, y + 52, 28, 4);
-  if (near) {
-    c.globalAlpha = 0.2 + 0.1 * Math.sin(t * 6);
-    c.fillStyle = "#5af0ff";
-    c.fillRect(x - 4, y - 4, 34, 60);
-    c.globalAlpha = 1;
-  }
-  // Backbox with its little lit picture.
-  R(2, 0, 22, 20, "#14101c");
-  R(3, 1, 20, 18, "#b3202a");
-  R(5, 3, 16, 12, "#141a4a");
-  R(7, 5, 5, 6, "#2a1b5e");
-  R(8, 4, 1, 1, "#ffcf5a");
-  R(10, 4, 1, 1, "#ffcf5a");
-  R(14, 6, 3, 3, "#f1dfa0");
-  R(6, 12, 14, 2, Math.floor(t * 3) % 2 ? "#ffc93a" : "#d9781c");
-  R(5, 16, 16, 2, "#f0c14b");
-  // The table, sloping down towards us, under glass.
-  R(0, 20, 26, 26, "#14101c");
-  R(1, 21, 24, 24, "#5a2c18");
-  R(3, 22, 20, 21, "#161b46");
-  for (let i = 0; i < 6; i++) {
-    const on = Math.floor(t * 5 + i) % 3 === 0;
-    R(5 + (i % 3) * 6, 25 + Math.floor(i / 3) * 5, 3, 3, on ? "#ffb02e" : "#5a3a10");
-  }
-  R(9, 34, 8, 5, "#2386c9");
-  R(11, 35, 4, 3, "#7fe9ff");
-  R(7, 41, 5, 1, "#d4242e");
-  R(14, 41, 5, 1, "#d4242e");
-  R(3, 22, 20, 1, "#ffffff33");
-  R(4, 23, 6, 12, "#ffffff10");
-  // Front: coin door, plunger knob and legs.
-  R(0, 46, 26, 6, "#3a1d12");
-  R(10, 47, 6, 4, "#0c0a12");
-  R(22, 48, 3, 3, "#c8ccd6");
-  R(1, 52, 2, 5, "#8d93a3");
-  R(23, 52, 2, 5, "#8d93a3");
-}
-
 /** A kid in a cap. dir: 0 down, 1 left, 2 right, 3 up. */
-function drawPlayer(c: CanvasRenderingContext2D, px: number, py: number, dir: number, step: number) {
-  const x = Math.round(px) - 5;
-  const y = Math.round(py) - 17;
-  const R = (dx: number, dy: number, w: number, h: number, col: string) => {
-    c.fillStyle = col;
-    c.fillRect(x + dx, y + dy, w, h);
-  };
-  c.fillStyle = "rgba(0,0,0,0.35)";
-  c.fillRect(x + 1, y + 16, 9, 2);
+function drawPlayer(c: Ctx, px: number, py: number, dir: number, step: number) {
+  const x = Math.round(px) - 6;
+  const y = Math.round(py) - 23;
+  const rects: [number, number, number, number, string][] = [];
+  const R = (dx: number, dy: number, w: number, h: number, col: string) => rects.push([dx, dy, w, h, col]);
   const a = step % 2;
   // Legs and shoes, swapping as the player walks.
-  R(2, 12, 3, 4 - a, "#2a3a6a");
-  R(6, 12, 3, 3 + a, "#2a3a6a");
-  R(2, 16 - a, 3, 1, "#f4f0e2");
-  R(6, 15 + a, 3, 1, "#f4f0e2");
+  R(2, 16, 3, 6 - a, "#2a3a6a");
+  R(7, 16, 3, 5 + a, "#2a3a6a");
+  R(2, 22 - a, 3, 2, "#f4f0e2");
+  R(7, 21 + a, 3, 2, "#f4f0e2");
   // Jacket and arms.
-  R(1, 6, 9, 7, "#1fae9a");
-  R(1, 6, 9, 1, "#5ae0cc");
-  R(0, 7 + a, 1, 4, "#1fae9a");
-  R(10, 8 - a, 1, 4, "#1fae9a");
-  if (dir !== 3) R(5, 7, 1, 6, "#fff3d6");
+  R(2, 9, 8, 8, "#1fae9a");
+  R(2, 9, 8, 1, "#5ae0cc");
+  R(1, 10, 1, 5, "#1fae9a");
+  R(10, 10, 1, 5, "#1fae9a");
+  R(0, 10 + a, 2, 5, "#178a7a");
+  R(10, 11 - a, 2, 5, "#178a7a");
+  R(0, 15 + a, 2, 1, "#f2c49a");
+  R(10, 16 - a, 2, 1, "#f2c49a");
+  if (dir !== 3) R(5, 10, 2, 7, "#fff3d6");
   // Head, cap and face.
-  R(2, 1, 7, 6, "#f2c49a");
-  R(2, 0, 7, 3, "#d4242e");
+  R(2, 2, 8, 7, "#f2c49a");
+  R(2, 0, 8, 3, "#d4242e");
+  R(3, 0, 5, 1, "#f05a5a");
   if (dir === 0) {
-    R(1, 2, 9, 1, "#a0141e");
-    R(3, 4, 1, 1, "#20141c");
-    R(7, 4, 1, 1, "#20141c");
+    R(1, 3, 10, 1, "#a0141e");
+    R(4, 5, 1, 2, "#20141c");
+    R(7, 5, 1, 2, "#20141c");
   } else if (dir === 1) {
-    R(0, 2, 5, 1, "#a0141e");
-    R(3, 4, 1, 1, "#20141c");
+    R(0, 3, 6, 1, "#a0141e");
+    R(3, 5, 1, 2, "#20141c");
+    R(8, 3, 2, 4, "#5a3a22");
   } else if (dir === 2) {
-    R(6, 2, 5, 1, "#a0141e");
-    R(7, 4, 1, 1, "#20141c");
-  } else R(2, 3, 7, 3, "#5a3a22");
+    R(6, 3, 6, 1, "#a0141e");
+    R(8, 5, 1, 2, "#20141c");
+    R(2, 3, 2, 4, "#5a3a22");
+  } else R(2, 3, 8, 4, "#5a3a22");
+  c.fillStyle = "#1e221e";
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 3; j++) if ((i + j) & 1) c.fillRect(x + 1 + i + j, y + 23 - j, 1, 1);
+  for (const [dx, dy, w, h] of rects) P(c, x + dx - 1, y + dy - 1, w + 2, h + 2, INK);
+  for (const [dx, dy, w, h, col] of rects) P(c, x + dx, y + dy, w, h, col);
 }
 
 const inBox = (b: Box, x: number, y: number) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
@@ -260,14 +110,18 @@ export function Arcade({ onPlay }: { onPlay: () => void }) {
     const c = canvas.getContext("2d")!;
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     // The player starts outside the door and walks in by themselves.
-    const p = { x: -8, y: 118, dir: 2, walked: 0 };
-    let target: { x: number; y: number } | null = { x: 40, y: 122 };
+    const p = { x: 20, y: 140, dir: 2, walked: 0 };
+    const room = new Image();
+    room.src = roomUrl;
+    c.imageSmoothingEnabled = false;
+    let target: { x: number; y: number } | null = { x: 62, y: 140 };
     let entering = true;
     let leaving = 0; // counts up once the game is chosen
     let isNear = false;
     const keys = new Set<string>();
-    const blocked = (x: number, y: number) => x < 8 || x > W - 6 || y < WALL + 4 || y > H - 3 || SOLID.some((b) => inBox(b, x, y));
+    const blocked = (x: number, y: number) => x < leftEdge(y) + 8 || x > W - 6 || y < WALL + 5 || y > H - 1 || SOLID.some((b) => inBox(b, x, y));
 
+    const onMachine = (x: number, y: number) => inBox(MACHINE, x, y);
     const play = () => {
       if (leaving === 0 && isNear) leaving = 0.001;
     };
@@ -275,9 +129,10 @@ export function Arcade({ onPlay }: { onPlay: () => void }) {
       go: (x, y) => {
         if (entering || leaving) return;
         // A tap on the machine walks to the spot in front of it.
-        if (x > MACHINE.x - 6 && x < MACHINE.x + 32 && y < 112) target = { x: MACHINE.x + 13, y: 114 };
+        if (onMachine(x, y)) target = { x: 66, y: 122 };
         else target = { x, y: Math.max(WALL + 6, y) };
-        if (isNear && x > MACHINE.x - 6 && x < MACHINE.x + 32 && y < 112) play();
+        // Taps arrive in screen units of the whole canvas; they are already scaled to the drawing.
+        if (isNear) play();
       },
       play,
     };
@@ -328,7 +183,7 @@ export function Arcade({ onPlay }: { onPlay: () => void }) {
         }
         if (dx || dy) {
           const l = Math.hypot(dx, dy);
-          const sp = 46 * dt;
+          const sp = 34 * dt;
           const nx = p.x + (dx / l) * sp;
           const ny = p.y + (dy / l) * sp * 0.8;
           if (entering || !blocked(nx, p.y)) p.x = nx;
@@ -352,27 +207,39 @@ export function Arcade({ onPlay }: { onPlay: () => void }) {
         }
       }
 
-      // Draw back to front: room, then everything standing on the floor sorted by its feet.
+      // Draw the room, the player, then any machine the player is standing behind.
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.fillStyle = "#000";
-      c.fillRect(0, 0, W, H);
-      if (leaving && !reduce) {
-        // Push in on the machine as the game starts.
-        const z = 1 + Math.min(1, leaving) ** 2 * 3.2;
-        c.setTransform(z, 0, 0, z, (1 - z) * (MACHINE.x + 13), (1 - z) * (MACHINE.y + 30));
+      c.fillRect(0, 0, W * PX, H * PX);
+      let z = 1;
+      if (leaving && !reduce) z = 1 + Math.min(1, leaving) ** 2 * 2.6; // push in on the machine
+      c.setTransform(PX * z, 0, 0, PX * z, (1 - z) * FOCUS.x * PX, (1 - z) * FOCUS.y * PX);
+      if (room.complete && room.naturalWidth) c.drawImage(room, 0, 0, W, H);
+      drawPlayer(c, p.x, p.y, p.dir, Math.floor(p.walked / 6));
+      if (room.complete && room.naturalWidth) {
+        for (const o of PROPS) {
+          if (p.y < o.base - 4 && p.x > o.x - 8 && p.x < o.x + o.w + 8) c.drawImage(room, o.x * PX, o.y * PX, o.w * PX, o.h * PX, o.x, o.y, o.w, o.h);
+        }
       }
-      drawRoom(c, t);
-      const things: { y: number; draw: () => void }[] = [
-        ...CABINETS.map((cab) => ({ y: cab.y + 42, draw: () => drawCabinet(c, cab, t) })),
-        { y: MACHINE.y + 56, draw: () => drawPinball(c, t, isNear) },
-        { y: p.y, draw: () => drawPlayer(c, p.x, p.y, p.dir, Math.floor(p.walked / 5)) },
-      ];
-      things.sort((a, b) => a.y - b.y).forEach((o) => o.draw());
-      if (isNear && !leaving && Math.floor(t * 2) % 2) text(c, "PLAY", MACHINE.x + 2, MACHINE.y - 12, "#ffffff");
+      if (isNear && !leaving) {
+        const bob = Math.floor(t * 4) % 2;
+        const ax = 67;
+        const ay = 58 + bob;
+        P(c, ax - 1, ay - 1, 6, 7, INK);
+        P(c, ax - 3, ay + 4, 10, 3, INK);
+        P(c, ax - 1, ay + 6, 6, 3, INK);
+        P(c, ax, ay, 4, 5, "#5af0ff");
+        P(c, ax - 2, ay + 5, 8, 1, "#5af0ff");
+        P(c, ax, ay + 6, 4, 2, "#5af0ff");
+      }
+      if (!leaving) {
+        const lines = isNear ? ["PRESS ENTER", "OR TAP TO PLAY"] : entering ? [] : ["WALK UP TO THE", "PINBALL MACHINE"];
+        if (!isNear || Math.floor(t * 2) % 2) lines.forEach((m, i) => text(c, m, 50 + Math.round((128 - m.length * 6) / 2), 8 + i * 10, isNear ? "#ffe88a" : "#e8e0f8"));
+      }
       if (leaving) {
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.fillStyle = `rgba(0,0,0,${Math.min(1, Math.max(0, leaving - 0.5) * 2)})`;
-        c.fillRect(0, 0, W, H);
+        c.fillRect(0, 0, W * PX, H * PX);
       }
       raf = requestAnimationFrame(frame);
     };
@@ -392,15 +259,9 @@ export function Arcade({ onPlay }: { onPlay: () => void }) {
 
   return (
     <div className="arcade">
-      <canvas ref={canvasRef} width={W} height={H} className="arcade-canvas" onPointerDown={onPointer} role="img" aria-label="An arcade. Walk to the pinball machine to play." />
-      <p className="arcade-hint" role="status">
-        {near ? (
-          <button type="button" className="btn" onClick={() => api.current.play()} autoFocus>
-            Play Pinball
-          </button>
-        ) : (
-          "Walk to the pinball machine: arrow keys or WASD, or tap where you want to go."
-        )}
+      <canvas ref={canvasRef} width={W * PX} height={H * PX} className="arcade-canvas" onPointerDown={onPointer} role="img" aria-label="An arcade. Walk to the pinball machine to play." />
+      <p className="sr-only" role="status">
+        {near ? "At the pinball machine. Press Enter to play." : "Walk to the pinball machine with the arrow keys or WASD, or tap where you want to go."}
       </p>
     </div>
   );

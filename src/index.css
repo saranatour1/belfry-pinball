@@ -48,10 +48,10 @@ button { font: inherit; }
 }
 .menubar button { border: 0; background: none; color: inherit; padding: 0 0.55rem; font-size: 0.8125rem; white-space: nowrap; cursor: pointer; }
 .menubar button:hover, .menubar button:focus-visible { background: #2f3688; color: #fff; outline: none; }
-.window { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 1vw; padding: 0.5rem 1rem; }
+.window { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 1.25rem; padding: 0.5rem 1rem; }
 .stage {
   position: relative;
-  flex: 0 1 calc((100svh - var(--bar) - 1rem) * 1.02);
+  flex: 0 1 calc((100svh - var(--bar) - 1rem) * 0.74);
   min-width: 0;
   perspective-origin: 50% 100%;
   touch-action: none;
@@ -98,7 +98,7 @@ button { font: inherit; }
 }
 
 /* Scoreboard column: the drawn panel, then the high scores under it. */
-.panel { flex: 0 1 calc((100svh - var(--bar) - 1rem) * 0.5); min-width: 9rem; display: flex; flex-direction: column; justify-content: center; gap: 0.6rem; container-type: inline-size; }
+.panel { flex: 0 1 calc((100svh - var(--bar) - 1rem) * 0.4); min-width: 9rem; display: flex; flex-direction: column; justify-content: center; gap: 0.6rem; container-type: inline-size; }
 .panel-canvas { width: 100%; max-height: 96%; display: block; object-fit: contain; }
 .p-board { min-height: 0; padding: 0.2rem 0.4rem; font-size: clamp(0.7rem, 4.2cqw, 0.9rem); color: var(--ink-soft); overflow: hidden; }
 .mini-head { display: flex; justify-content: space-between; align-items: baseline; color: var(--ink); margin-bottom: 0.2rem; }
@@ -132,7 +132,7 @@ button { font: inherit; }
 
 /* The arcade: a small pixel canvas scaled up with hard edges. */
 .arcade { height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; background: #000; padding: 0.5rem; }
-.arcade-canvas { width: min(100%, calc((100svh - 5rem) * 16 / 9)); aspect-ratio: 16 / 9; image-rendering: pixelated; touch-action: manipulation; cursor: pointer; }
+.arcade-canvas { width: min(100%, calc(100svh - 1rem)); aspect-ratio: 1 / 1; image-rendering: pixelated; touch-action: manipulation; cursor: pointer; }
 .arcade-hint { min-height: 2.6rem; display: grid; place-items: center; color: var(--ink-soft); font-size: 0.95rem; text-align: center; }
 
 /* Dialogs: high scores and help. */
@@ -190,3 +190,5 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
