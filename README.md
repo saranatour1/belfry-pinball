@@ -1,8 +1,8 @@
 # Belfry Pinball
 
-An original pinball table set in a medieval bell tower. Ring the three bells, roll through the T O L L lanes to raise your bonus, knock down the gargoyle targets to light the chapel, then shoot the chapel for Midnight Toll: a jackpot and a second ball. The chapel also starts missions (Ring the Matins, Candle Watch, Gargoyle Hunt, Sling Drill, Circle the Tower); finishing them raises your rank and lights extra balls. Scores go to a public high score board.
+An original pinball table set in a medieval bell tower. Ring the three bells, roll through the T O L L lanes to raise your bonus, knock down the gargoyle targets to light the chapel, then shoot the chapel for Midnight Toll: a jackpot and a second ball. Each gargoyle picks one of three missions and the chapel accepts it; finish it before its candle burns out to climb nine ranks and open harder missions. There is a skill shot on launch, chapel levels that light an extra ball, and nudge with tilt. Scores go to a public high score board.
 
-- Frontend: Vite + React. The table is a tilted 3D scene in Three.js (PBR materials, shadows, bloom on lit inserts), with a 2D canvas fallback where WebGL is missing. Its own small physics engine, Web Audio sound, and a retro scoreboard with a seven-segment score and mission readouts. Keyboard, mouse and touch controls; honours reduced motion.
+- Frontend: Vite + React. The table is a tilted 3D scene in Three.js (90s-style Phong shading, shadows, bloom on lit inserts), with a 2D canvas fallback where WebGL is missing. Its own small physics engine, Web Audio sound, and a bevelled black scoreboard with dot-matrix score, message and mission readouts. Keyboard, mouse and touch controls; honours reduced motion.
 - Backend: Convex, with Convex Auth (username + passkey) plus guest names, the aggregate component for the board, the rate limiter, and the static hosting component for the site itself.
 
 ## Controls
