@@ -1,37 +1,34 @@
-/** The scoreboard's art and digital readouts, drawn in SVG. */
+/** The scoreboard's art and dot-matrix readouts, drawn in SVG. */
 
-const SEGS: Record<string, [number, number, number, number]> = {
-  a: [2, 0, 8, 2],
-  b: [10, 2, 2, 8],
-  c: [10, 12, 2, 8],
-  d: [2, 20, 8, 2],
-  e: [0, 12, 2, 8],
-  f: [0, 2, 2, 8],
-  g: [2, 10, 8, 2],
-};
-const DIGITS: Record<string, string> = {
-  "0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg",
-  "5": "acdfg", "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+/** 5 by 7 dot-matrix glyphs, one string of five bits per row. */
+const GLYPHS: Record<string, string[]> = {
+  "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+  "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+  "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+  "3": ["11111", "00010", "00100", "00010", "00001", "10001", "01110"],
+  "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+  "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+  "6": ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
+  "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+  "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+  "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
 };
 
-/** A seven-segment readout. Unlit segments stay faintly visible, like real glass. */
-export function SevenSeg({ value, digits, label }: { value: string; digits: number; label: string }) {
+/** A glowing dot-matrix number, right-aligned. Unlit dots stay faintly visible, like real glass. */
+export function DotDigits({ value, digits }: { value: string; digits: number }) {
   const text = value.slice(-digits).padStart(digits, " ");
-  const w = 16;
+  const cell = 6;
+  const dots: { x: number; y: number; on: boolean }[] = [];
+  [...text].forEach((ch, i) => {
+    const g = GLYPHS[ch];
+    for (let r = 0; r < 7; r++)
+      for (let c = 0; c < 5; c++) dots.push({ x: i * cell * 6 + c * cell + cell / 2, y: r * cell + cell / 2, on: !!g && g[r][c] === "1" });
+  });
   return (
-    <svg className="seg" viewBox={`0 0 ${digits * w} 24`} role="img" aria-label={label}>
-      <g transform="skewX(-6) translate(2 1)">
-        {[...text].map((ch, i) => {
-          const on = DIGITS[ch] ?? "";
-          return (
-            <g key={i} transform={`translate(${i * w} 0)`}>
-              {Object.entries(SEGS).map(([name, [x, y, sw, sh]]) => (
-                <rect key={name} x={x} y={y} width={sw} height={sh} rx={0.8} className={on.includes(name) ? "seg-on" : "seg-off"} />
-              ))}
-            </g>
-          );
-        })}
-      </g>
+    <svg className="dots" viewBox={`0 0 ${digits * cell * 6 - cell} ${7 * cell}`} aria-hidden="true">
+      {dots.map((d, i) => (
+        <circle key={i} cx={d.x} cy={d.y} r={cell * 0.38} className={d.on ? "dot-on" : "dot-off"} />
+      ))}
     </svg>
   );
 }

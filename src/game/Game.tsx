@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BALLS_PER_GAME, Engine, MISSIONS, RANKS } from "./engine";
+import { BALLS_PER_GAME, Engine, MISSION_TIERS, RANKS } from "./engine";
 import { createLoop } from "./loop";
 import { Renderer } from "./render";
 import { Renderer3D } from "./render3d";
 import { Sound } from "./sound";
-import { BackboxArt, SevenSeg } from "./Backbox";
+import { BackboxArt, DotDigits } from "./Backbox";
 
 const LEFT_KEYS = new Set(["ArrowLeft", "KeyZ", "ShiftLeft", "KeyA"]);
 const RIGHT_KEYS = new Set(["ArrowRight", "Slash", "ShiftRight", "KeyL"]);
 const PLUNGE_KEYS = new Set(["Space", "ArrowDown", "Enter"]);
+const NUDGE_KEYS: Record<string, -1 | 0 | 1> = { KeyX: -1, ArrowUp: 0, Period: 1 };
 
 type Hud = {
   score: number;
@@ -19,8 +20,14 @@ type Hud = {
   message: string;
   mission: string;
   rank: number;
+  tier: number;
+  /** Slot in the tier: the mission picked, and the one running (or -1). */
+  selected: number;
   active: number;
   done: number[];
+  chapel: number;
+  extra: number;
+  tilted: boolean;
 };
 
 const fmt = new Intl.NumberFormat();
@@ -64,7 +71,7 @@ export function GameView({
   endRef.current = onGameEnd;
   const reduce = usePrefersReducedMotion();
   const [hud, setHud] = useState<Hud>({
-    score: 0, ball: 1, phase: "ready", bells: 0, waiting: true, message: "Press Start", mission: "", rank: 0, active: -1, done: MISSIONS.map(() => 0),
+    score: 0, ball: 1, phase: "ready", bells: 0, waiting: true, message: "Press Start", mission: "", rank: 0, tier: 0, selected: -1, active: -1, done: [0, 0, 0], chapel: 0, extra: 0, tilted: false,
   });
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -94,7 +101,7 @@ export function GameView({
         for (const e of engine.events) {
           sound.play(e);
           if (e.kind === "bell") renderer.effect("bell", e.x, e.y);
-          if (e.kind === "multiball") renderer.effect("jackpot");
+          if (e.kind === "multiball" || e.kind === "nudge" || e.kind === "tilt") renderer.effect("jackpot");
           if (e.kind === "gameOver") endRef.current({ score: engine.score, bells: engine.bellsRung });
         }
         engine.events.length = 0;
@@ -113,8 +120,13 @@ export function GameView({
           message: engine.phase === "over" ? "Game over" : engine.lastMessage,
           mission: engine.missionText,
           rank: engine.rank,
-          active: engine.mission?.i ?? -1,
-          done: engine.missionsDone,
+          tier: engine.tier,
+          selected: engine.selected ?? -1,
+          active: engine.mission && engine.mission.tier === engine.tier ? engine.mission.i : -1,
+          done: engine.missionsDone[engine.tier],
+          chapel: engine.chapelLevel,
+          extra: engine.extraBalls,
+          tilted: engine.tilted,
         };
         const key = JSON.stringify(next);
         if (key !== lastHud) {
@@ -155,7 +167,9 @@ export function GameView({
       }
       if (pausedRef.current) return;
       soundRef.current.unlock();
-      if (LEFT_KEYS.has(e.code)) engine.setFlipper(0, true);
+      if (e.code in NUDGE_KEYS) {
+        if (!e.repeat) engine.nudge(NUDGE_KEYS[e.code]);
+      } else if (LEFT_KEYS.has(e.code)) engine.setFlipper(0, true);
       else if (RIGHT_KEYS.has(e.code)) engine.setFlipper(1, true);
       else if (PLUNGE_KEYS.has(e.code)) {
         if (!e.repeat) engine.setPlunger(true);
@@ -259,41 +273,64 @@ export function GameView({
       </div>
 
       <section className="backbox" aria-label="Scoreboard">
-        <BackboxArt />
-        <div className="bb-row">
-          <div className="bb-panel bb-ball">
-            <span>BALL</span>
-            <SevenSeg value={String(ballShown)} digits={1} label={`Ball ${ballShown}`} />
-          </div>
-          <div className="bb-tools">
-            <button type="button" className="bb-btn" aria-pressed={muted} onClick={() => setMuted((m) => !m)}>
-              {muted ? "Sound off" : "Sound on"}
-            </button>
-            {playing && (
+        <div className="bb-menu">
+          <button type="button" className="bb-btn" aria-pressed={!muted} onClick={() => setMuted((m) => !m)}>
+            {muted ? "Sound off" : "Sound on"}
+          </button>
+          {playing && (
+            <>
               <button type="button" className="bb-btn" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
                 {paused ? "Resume" : "Pause"}
               </button>
-            )}
+              <button type="button" className="bb-btn" onClick={() => engineRef.current.nudge(0)}>
+                Nudge
+              </button>
+            </>
+          )}
+        </div>
+        <div className="bb-frame bb-title">
+          <BackboxArt />
+          <div className="bb-ball" aria-label={`Ball ${ballShown}`}>
+            <span className="dot-text">Ball</span>
+            <span className="bb-ball-box">
+              <DotDigits value={String(ballShown)} digits={1} />
+            </span>
           </div>
         </div>
-        <div className="bb-panel bb-score">
-          <span className="bb-player">1</span>
-          <SevenSeg value={String(hud.score)} digits={9} label={`Score ${fmt.format(hud.score)}`} />
+        <div className="bb-frame bb-score" aria-label={`Player 1, score ${fmt.format(hud.score)}`}>
+          <span className="bb-cell bb-player">
+            <DotDigits value="1" digits={1} />
+          </span>
+          <span className="bb-cell bb-digits">
+            <DotDigits value={String(hud.score)} digits={10} />
+          </span>
+          <span className="bb-cell bb-ball-m dot-text" aria-hidden="true">
+            Ball {ballShown}
+          </span>
         </div>
-        <div className="bb-panel bb-text" aria-live="polite">
-          <p>{hud.message}</p>
+        <div className="bb-frame bb-text" aria-live="polite">
+          <p className="dot-text">{hud.tilted ? "Tilt" : hud.message}</p>
         </div>
-        <div className="bb-panel bb-text bb-mission">
-          <p>{hud.mission}</p>
-          <p className="bb-rank">Rank: {RANKS[hud.rank]}</p>
-          <ol className="bb-list" aria-label="Missions">
-            {MISSIONS.map((m, i) => (
-              <li key={m.name} className={i === hud.active ? "is-active" : hud.done[i] > 0 ? "is-done" : undefined}>
-                <span aria-hidden="true">{hud.done[i] > 0 ? "✓" : i === hud.active ? "▶" : "·"}</span> {m.name}
-                {hud.done[i] > 1 && <> ×{hud.done[i]}</>}
+        <div className="bb-frame bb-text bb-mission">
+          <p className="dot-text">{hud.mission}</p>
+        </div>
+        <div className="bb-frame bb-status">
+          <p className="bb-rank">
+            Rank <strong>{RANKS[hud.rank]}</strong>
+          </p>
+          <ol className="bb-list" aria-label="Missions on offer">
+            {MISSION_TIERS[hud.tier].map((m, i) => (
+              <li key={m.name} className={i === hud.active ? "is-active" : i === hud.selected ? "is-picked" : hud.done[i] > 0 ? "is-done" : undefined}>
+                <span className="bb-lamp" aria-hidden="true" />
+                {m.name}
+                <span className="sr-only">{i === hud.active ? ", running" : i === hud.selected ? ", picked" : hud.done[i] > 0 ? ", done" : ""}</span>
+                {hud.done[i] > 0 && <span className="bb-count">×{hud.done[i]}</span>}
               </li>
             ))}
           </ol>
+          <p className="bb-meta">
+            Chapel level {hud.chapel} of 4{hud.extra > 0 && <> · Extra ball ×{hud.extra}</>}
+          </p>
         </div>
       </section>
     </div>

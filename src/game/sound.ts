@@ -59,7 +59,9 @@ export class Sound {
         this.bell([659, 784, 523][e.i], 0.22);
         break;
       case "sling":
-        this.tone(220, 0.07, "square", 0.08, 120);
+        // A sharp snap: the kicker coil firing.
+        this.tone(520, 0.05, "square", 0.12, 140);
+        this.tone(90, 0.09, "sine", 0.14, 50);
         break;
       case "thud":
         this.tone(70 + 50 * e.strength, 0.08, "sine", 0.05 + 0.12 * e.strength, 45);
@@ -104,6 +106,27 @@ export class Sound {
         break;
       case "orbit":
         this.tone(300, 0.3, "sine", 0.1, 900);
+        break;
+      case "skill":
+        [784, 988, 1175, 1568].forEach((f, i) => this.bell(f, 0.12, i * 0.07));
+        break;
+      case "select":
+        this.tone(440 + e.i * 110, 0.14, "square", 0.08);
+        break;
+      case "missionFail":
+        this.tone(392, 0.5, "sawtooth", 0.06, 98);
+        break;
+      case "chapelLevel":
+        for (let i = 0; i < e.level; i++) this.tone(330 * 2 ** (i / 4), 0.12, "triangle", 0.12, undefined, i * 0.08);
+        break;
+      case "nudge":
+        this.tone(60, 0.12, "sine", 0.18, 40);
+        break;
+      case "tiltWarn":
+        this.tone(180, 0.25, "square", 0.08);
+        break;
+      case "tilt":
+        this.tone(160, 0.9, "sawtooth", 0.1, 60);
         break;
       case "gameOver":
         [392, 330, 262, 196].forEach((f, i) => this.bell(f, 0.14, i * 0.3));

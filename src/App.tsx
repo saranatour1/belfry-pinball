@@ -130,16 +130,41 @@ function HowTo() {
         <dd>
           Hold <kbd>Space</kbd> or <kbd>↓</kbd> and let go, or hold the right side of the table
         </dd>
+        <dt>Nudge</dt>
+        <dd>
+          <kbd>X</kbd> left, <kbd>↑</kbd> up, <kbd>.</kbd> right, or the Nudge button. Three quick nudges tilt the table and lose the ball.
+        </dd>
         <dt>Pause</dt>
         <dd>
           <kbd>P</kbd> or <kbd>Esc</kbd>
         </dd>
       </dl>
-      <ul className="rules">
-        <li>Each bell is worth 100. Every twelfth toll strikes the hour for 1,200 more.</li>
-        <li>Roll through all four top lanes to spell T O L L and raise the bonus up to 5×. The flippers move the lit lanes.</li>
-        <li>Knock down the three gargoyle targets to light the chapel, then shoot the chapel for Midnight Toll: a jackpot and a second ball.</li>
-      </ul>
+      <ol className="rules">
+        <li>
+          <strong>Skill shot.</strong> While the ball waits, one top-lane lamp hops along. Launch so the ball drops through that lane for 25,000.
+        </li>
+        <li>
+          <strong>Pick a mission.</strong> Each gargoyle target on the left picks one of the three missions on offer. Shoot the chapel saucer on the right to accept it.
+        </li>
+        <li>
+          <strong>Beat the candle.</strong> A mission has a time limit, shown in the mission box. Light all four top lanes to add 15 seconds. When it runs out, the mission fails and you can pick again.
+        </li>
+        <li>
+          <strong>Climb the ranks.</strong> Every finished mission is a promotion, from Novice to Keeper of the Belfry. Every third rank opens harder missions, and every second one lights an extra ball at the chapel.
+        </li>
+        <li>
+          <strong>Chapel levels.</strong> Each chapel shot within 15 seconds of the last climbs a level: 5,000, 10,000, 25,000, then 50,000 and an extra ball.
+        </li>
+        <li>
+          <strong>Top lanes.</strong> Loop the ball over the top to reach the T O L L lanes. Lighting all four raises the end-of-ball bonus, up to 5×. The flippers move the lit lanes.
+        </li>
+        <li>
+          <strong>Midnight Toll.</strong> Drop all three gargoyles to light the chapel for a jackpot and a second ball.
+        </li>
+        <li>
+          <strong>Safety.</strong> For the first 7 seconds after a launch, a drained ball comes back. The slingshots above the flippers fire the ball back up hard.
+        </li>
+      </ol>
     </section>
   );
 }

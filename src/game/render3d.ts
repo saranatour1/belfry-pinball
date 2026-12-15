@@ -3,43 +3,52 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { MISSIONS, flipperTip, type Engine } from "./engine";
+import { MISSION_TIERS, flipperTip, type Engine, type MissionKind } from "./engine";
 import {
   ARC, BALL_R, BELLS, DROPS, FLIPPER_LEN, GATE, LANES, LANE_REST_Y, LANE_X, POSTS, SAUCER, SLINGS, TABLE_H, TABLE_W, WALLS,
   type Seg,
 } from "./table";
 
-/** Table units (600 by 1000, y down the table) to world units (x right, z toward the player, y up). */
+/**
+ * The table in 3D, styled like a mid-90s pre-rendered desktop pinball: saturated colours,
+ * hard glossy highlights (Phong shading rather than physically based), and a playfield
+ * packed with lamps.
+ *
+ * Table units (600 by 1000, y down the table) map to world units: x right, z toward the
+ * player, y up.
+ */
 const S = 1 / 100;
 const wx = (x: number) => (x - TABLE_W / 2) * S;
 const wz = (y: number) => (y - TABLE_H / 2) * S;
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const GLASS = ["#c2304a", "#2f6fd0", "#33a36b", "#e0a52e", "#8a4fc4"];
+const RING_CENTER = { x: 275, y: 610 };
 
-/** Shared materials: separate roles by roughness and metalness, not hue alone. */
 function materials() {
+  const phong = (color: number, shininess = 60, specular = 0x555555) => new THREE.MeshPhongMaterial({ color, shininess, specular });
   return {
-    wood: new THREE.MeshStandardMaterial({ color: 0x3a2213, roughness: 0.62, metalness: 0.0 }),
-    rail: new THREE.MeshStandardMaterial({ color: 0x4a2f6e, roughness: 0.45, metalness: 0.1 }),
-    bronze: new THREE.MeshStandardMaterial({ color: 0xc8913e, roughness: 0.3, metalness: 1.0 }),
-    chrome: new THREE.MeshStandardMaterial({ color: 0xe4e8ef, roughness: 0.12, metalness: 1.0 }),
-    ivory: new THREE.MeshStandardMaterial({ color: 0xf1e7d0, roughness: 0.38, metalness: 0.0 }),
-    rubberRed: new THREE.MeshStandardMaterial({ color: 0xa3192b, roughness: 0.85, metalness: 0.0, envMapIntensity: 0.4 }),
-    rubberWhite: new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.4 }),
-    slingBody: new THREE.MeshStandardMaterial({ color: 0x3b2a63, roughness: 0.35, metalness: 0.0 }),
-    hole: new THREE.MeshStandardMaterial({ color: 0x050507, roughness: 1, metalness: 0 }),
+    wall: phong(0x9298ab, 30, 0x777777),
+    wallDark: phong(0x3d4152, 20, 0x333333),
+    rail: phong(0xb8142c, 90, 0xffb0b0),
+    gold: phong(0xf2b23a, 120, 0xffffff),
+    chrome: phong(0xd8dde8, 160, 0xffffff),
+    white: phong(0xf4f4f4, 70, 0x999999),
+    flipper: phong(0xb9b6c4, 25, 0x2a2a2a),
+    red: phong(0xd0182c, 50, 0x996666),
+    rubber: phong(0x101010, 8, 0x222222),
+    yellow: phong(0xffd23a, 80, 0xffffff),
+    purple: phong(0x7b3fd0, 90, 0xd0b0ff),
+    hole: new THREE.MeshBasicMaterial({ color: 0x000000 }),
   };
 }
 
-type Lamp = { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; base: THREE.Color };
+type Lamp = { mesh: THREE.Mesh; mat: THREE.MeshPhongMaterial; base: THREE.Color };
 
 export class Renderer3D {
   reducedMotion = false;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(37, 0.75, 0.1, 100);
+  private camera = new THREE.PerspectiveCamera(40, 0.7, 0.1, 100);
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
   private m = materials();
@@ -48,50 +57,56 @@ export class Renderer3D {
   private flipperGroups: THREE.Group[] = [];
   private bellGroups: THREE.Group[] = [];
   private bellRings: Lamp[] = [];
+  private bellCaps: Lamp[] = [];
   private slingLamps: Lamp[] = [];
   private dropMeshes: THREE.Mesh[] = [];
   private candles: Lamp[] = [];
+  private laneLamps: Lamp[] = [];
   private multLamps: Lamp[] = [];
-  private roseLamps: Lamp[] = [];
+  private outerRing: Lamp[] = [];
+  private innerRing: Lamp[] = [];
+  private ringCore!: Lamp;
   private rankLamps: Lamp[] = [];
+  private leftColumn: Lamp[] = [];
+  private rightColumn: Lamp[] = [];
+  private bellArrows: Lamp[] = [];
+  private bottomRow: Lamp[] = [];
   private chapelArrow!: Lamp;
   private dropArrow!: Lamp;
   private orbitArrow!: Lamp;
   private inlaneArrows: Lamp[] = [];
+  private outlaneLamps: Lamp[] = [];
   private againLamp!: Lamp;
   private extraLamp!: Lamp;
   private chapelGlow!: Lamp;
+  private selectLamps: Lamp[] = [];
+  private slingFaces: { mesh: THREE.Object3D; rest: THREE.Vector3; out: THREE.Vector3 }[] = [];
+  private chapelLevelLamps: Lamp[] = [];
   private plunger!: THREE.Group;
   private sparks: THREE.Points;
   private sparkData: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number }[] = [];
   private shake = 0;
   private time = 0;
   private size = { w: 0, h: 0 };
+  private baseCam = new THREE.Vector3(0, 9.8, 7.0);
+  private lookAt = new THREE.Vector3(0, 0, 0.2);
 
   constructor(private canvas: HTMLCanvasElement) {
     const mobile = matchMedia("(pointer: coarse)").matches;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.9;
+    // No filmic tone mapping: the era's look is punchy, saturated and slightly clipped.
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.3;
-    pmrem.dispose();
-    this.scene.background = new THREE.Color(0x07091a);
-    this.scene.fog = new THREE.Fog(0x07091a, 16, 30);
-
-    this.camera.position.set(0, 10.6, 8.6);
-    this.camera.lookAt(0, 0, -0.35);
+    this.scene.background = new THREE.Color(0x000000);
 
     this.lights();
     this.buildPlayfield();
     this.buildCabinet();
     this.buildWalls();
+    this.buildWireforms();
     this.buildBells();
     this.buildSlings();
     this.buildPosts();
@@ -104,7 +119,7 @@ export class Renderer3D {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.4, 1.0);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 0.78);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
   }
@@ -114,7 +129,6 @@ export class Renderer3D {
     this.renderer.dispose();
   }
 
-  /** Sparks and a small shake, skipped with reduced motion. */
   effect(kind: "bell" | "jackpot", x = 0, y = 0) {
     if (this.reducedMotion) return;
     if (kind === "bell") {
@@ -130,10 +144,9 @@ export class Renderer3D {
   // ---------- scene construction ----------
 
   private lights() {
-    this.scene.add(new THREE.HemisphereLight(0x8fa6ff, 0x1a0f22, 0.3));
-    // Key: cold moonlight from the upper left, casting the shadows.
-    const key = new THREE.DirectionalLight(0xdfe6ff, 1.3);
-    key.position.set(-4, 9, -3);
+    this.scene.add(new THREE.AmbientLight(0x9aa4ff, 1.1));
+    const key = new THREE.DirectionalLight(0xffffff, 2.4);
+    key.position.set(-3, 9, 4);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     const sc = key.shadow.camera;
@@ -146,20 +159,12 @@ export class Renderer3D {
     key.shadow.bias = -0.0008;
     key.shadow.normalBias = 0.02;
     this.scene.add(key);
-    // Fill: warm candlelight from the player's side.
-    const fill = new THREE.DirectionalLight(0xffc98a, 0.35);
-    fill.position.set(3, 5, 8);
-    this.scene.add(fill);
-    // Practical: a warm glow over the chapel and a cool one over the bells.
-    const chapel = new THREE.PointLight(0xffa64a, 3, 3, 2);
-    chapel.position.set(wx(470), 0.7, wz(525));
-    this.scene.add(chapel);
-    const bells = new THREE.PointLight(0x9fb8ff, 4, 4, 2);
-    bells.position.set(wx(275), 1.4, wz(380));
-    this.scene.add(bells);
+    const rim = new THREE.DirectionalLight(0xff9ad8, 0.9);
+    rim.position.set(4, 3, -6);
+    this.scene.add(rim);
   }
 
-  /** The painted playfield: stone courses, a rose window, labels for the lamps. */
+  /** The painted playfield: a stormy night sky over the belfry, with ramps and arrows painted on. */
   private buildPlayfield() {
     const px = 2;
     const c = document.createElement("canvas");
@@ -167,101 +172,137 @@ export class Renderer3D {
     c.height = TABLE_H * px;
     const ctx = c.getContext("2d")!;
     ctx.scale(px, px);
-    // Night stone, lighter toward the middle.
-    const g = ctx.createRadialGradient(290, 420, 40, 290, 520, 720);
-    g.addColorStop(0, "#3d4670");
-    g.addColorStop(0.55, "#262d4f");
-    g.addColorStop(1, "#141830");
+    const g = ctx.createLinearGradient(0, 0, 0, TABLE_H);
+    g.addColorStop(0, "#0a0f4a");
+    g.addColorStop(0.5, "#141a6e");
+    g.addColorStop(1, "#0b0d3a");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, TABLE_W, TABLE_H);
-    // Stone courses.
-    ctx.strokeStyle = "#11152a";
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = 1.6;
-    for (let y = 0, row = 0; y < TABLE_H; y += 34, row++) {
+    // Lightning cracks across the sky.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    ctx.lineCap = "round";
+    for (let i = 0; i < 26; i++) {
+      let x = rnd() * TABLE_W;
+      let y = rnd() * TABLE_H;
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(TABLE_W, y);
-      ctx.stroke();
-      for (let x = row % 2 ? 0 : 36; x < TABLE_W; x += 72) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y + 34);
-        ctx.stroke();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 9; k++) {
+        x += (rnd() - 0.5) * 70;
+        y += (rnd() - 0.5) * 70;
+        ctx.lineTo(x, y);
       }
-    }
-    // Speckle wear so the stone isn't flat.
-    ctx.globalAlpha = 0.08;
-    for (let i = 0; i < 2500; i++) {
-      ctx.fillStyle = Math.random() < 0.5 ? "#000" : "#9aa6d8";
-      ctx.fillRect(Math.random() * TABLE_W, Math.random() * TABLE_H, 1.5, 1.5);
+      ctx.strokeStyle = "#4a7bff";
+      ctx.globalAlpha = 0.18;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = "#9bc0ff";
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    // Painted bell tower silhouette behind the bells, with a moon.
-    ctx.fillStyle = "#f3e6b8";
-    ctx.globalAlpha = 0.09;
+    for (let i = 0; i < 260; i++) {
+      ctx.fillStyle = rnd() < 0.8 ? "#cfd8ff" : "#ffe28a";
+      ctx.globalAlpha = 0.4 + rnd() * 0.6;
+      const r = rnd() < 0.9 ? 0.8 : 1.8;
+      ctx.beginPath();
+      ctx.arc(rnd() * TABLE_W, rnd() * TABLE_H, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Big painted bell tower behind the bells.
+    ctx.fillStyle = "#2a1660";
+    ctx.strokeStyle = "#ff9f2a";
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(400, 230, 46, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = "#0d1020";
-    ctx.beginPath();
-    ctx.moveTo(235, 470);
-    ctx.lineTo(235, 250);
-    ctx.lineTo(275, 205);
-    ctx.lineTo(315, 250);
-    ctx.lineTo(315, 470);
+    ctx.moveTo(225, 480);
+    ctx.lineTo(225, 270);
+    ctx.lineTo(275, 215);
+    ctx.lineTo(325, 270);
+    ctx.lineTo(325, 480);
     ctx.closePath();
     ctx.fill();
-    ctx.globalAlpha = 1;
-    // Rose window.
-    this.paintRose(ctx, 275, 610, 92);
-    // Purple sweep bands, like painted ramps, along both sides.
-    for (const [x0, x1] of [[60, 120], [430, 490]]) {
-      const band = ctx.createLinearGradient(x0, 0, x1, 0);
-      band.addColorStop(0, "#5b2d8a00");
-      band.addColorStop(0.5, "#7a3fb866");
-      band.addColorStop(1, "#5b2d8a00");
-      ctx.fillStyle = band;
-      ctx.fillRect(x0, 260, x1 - x0, 440);
+    ctx.stroke();
+    // Painted ramps: chunky purple bands with chevrons, outlined in yellow.
+    this.paintRamp(ctx, [[62, 720], [70, 560], [105, 420], [160, 300], [215, 240]], 38);
+    this.paintRamp(ctx, [[488, 720], [480, 600], [460, 470], [420, 360]], 34);
+    // Central ring target: a blue glow under the lamps.
+    const ring = ctx.createRadialGradient(RING_CENTER.x, RING_CENTER.y, 4, RING_CENTER.x, RING_CENTER.y, 120);
+    ring.addColorStop(0, "#9ef0ff");
+    ring.addColorStop(0.2, "#29a8ff");
+    ring.addColorStop(0.55, "#1a2c9e");
+    ring.addColorStop(1, "#1a2c9e00");
+    ctx.fillStyle = ring;
+    ctx.beginPath();
+    ctx.arc(RING_CENTER.x, RING_CENTER.y, 120, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffcf3a";
+    ctx.lineWidth = 3;
+    for (const r of [80, 112]) {
+      ctx.beginPath();
+      ctx.arc(RING_CENTER.x, RING_CENTER.y, r, 0, Math.PI * 2);
+      ctx.stroke();
     }
-    // Labels.
+    // Painted red arrows pointing at the shots.
+    const arrow = (x: number, y: number, rot: number, color: string, scale = 1) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -26);
+      ctx.lineTo(16, 4);
+      ctx.lineTo(6, 4);
+      ctx.lineTo(6, 22);
+      ctx.lineTo(-6, 22);
+      ctx.lineTo(-6, 4);
+      ctx.lineTo(-16, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+    arrow(190, 395, -0.5, "#e02a3a", 1.2);
+    arrow(360, 395, 0.5, "#e02a3a", 1.2);
+    arrow(275, 515, 0, "#ff8a1a", 0.9);
+    // Logo and labels.
     ctx.textAlign = "center";
-    ctx.fillStyle = "#f0dfb0";
-    ctx.font = `800 30px ${FONT}`;
-    ctx.letterSpacing = "9px";
-    ctx.fillText("BELFRY", 280, 748);
-    ctx.letterSpacing = "0px";
-    ctx.font = `700 11px ${FONT}`;
-    ctx.fillStyle = "#c9b98e";
-    ctx.fillText("RING THE BELLS · LIGHT THE CHAPEL", 275, 768);
+    ctx.font = `900 italic 40px ${FONT}`;
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#2a0a4a";
+    ctx.strokeText("Belfry", 278, 772);
+    const logo = ctx.createLinearGradient(0, 740, 0, 775);
+    logo.addColorStop(0, "#fff2b0");
+    logo.addColorStop(1, "#ff9f1a");
+    ctx.fillStyle = logo;
+    ctx.fillText("Belfry", 278, 772);
     ctx.font = `800 13px ${FONT}`;
     LANES.forEach((l) => {
-      ctx.fillStyle = "#f2cd78";
-      ctx.fillText(l.letter, l.x, 200);
+      ctx.fillStyle = "#ffe066";
+      ctx.fillText(l.letter, l.x, 208);
     });
     ctx.font = `800 9px ${FONT}`;
-    ctx.fillStyle = "#e8d7a8";
-    for (let m = 2; m <= 5; m++) ctx.fillText(`${m}×`, 215 + (m - 2) * 40, 509);
-    ctx.fillText("RANK", 275, 818);
-    ctx.fillText("EXTRA BALL", SAUCER.x - 8, 604);
-    ctx.fillText("SHOOT AGAIN", 275, 978);
-    ctx.fillText("GARGOYLES", 92, 590);
+    ctx.fillStyle = "#ffffff";
+    for (let m = 2; m <= 5; m++) ctx.fillText(`${m}×`, 215 + (m - 2) * 40, 470);
+    ctx.fillText("RANK", 275, 836);
+    ctx.fillText("EXTRA BALL", SAUCER.x - 10, 606);
+    ctx.fillText("SHOOT AGAIN", 275, 980);
+    ctx.fillText("GARGOYLES", 100, 598);
     ctx.save();
     ctx.translate(545, 760);
     ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = "#ffe066";
     ctx.fillText("PULL THE ROPE", 0, 3);
     ctx.restore();
-    // Shooter lane and drain shading.
-    ctx.fillStyle = "#0c0f1e";
+    // Shooter lane.
+    ctx.fillStyle = "#0a0a20";
     ctx.fillRect(520, 340, 50, 700);
-    const apron = ctx.createLinearGradient(0, 900, 0, 1000);
-    apron.addColorStop(0, "#00000000");
-    apron.addColorStop(1, "#000000b0");
-    ctx.fillStyle = apron;
-    ctx.fillRect(0, 900, TABLE_W, 100);
-    // Everything outside the arc is cabinet, not playfield.
-    ctx.fillStyle = "#0a0b14";
+    // Outside the arc is cabinet.
+    ctx.fillStyle = "#05060f";
     ctx.beginPath();
     ctx.rect(0, 0, TABLE_W, ARC.cy);
     ctx.moveTo(ARC.cx + ARC.r, ARC.cy);
@@ -273,75 +314,89 @@ export class Renderer3D {
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     const field = new THREE.Mesh(
       new THREE.PlaneGeometry(TABLE_W * S, TABLE_H * S),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.0, envMapIntensity: 0.5 }),
+      new THREE.MeshPhongMaterial({ map: tex, shininess: 50, specular: 0x333355 }),
     );
     field.rotation.x = -Math.PI / 2;
     field.receiveShadow = true;
     this.scene.add(field);
   }
 
-  private paintRose(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-    ctx.fillStyle = "#0a0c18";
-    ctx.beginPath();
-    ctx.arc(x, y, r + 10, 0, Math.PI * 2);
-    ctx.fill();
-    const petals = 12;
-    for (let i = 0; i < petals; i++) {
-      const a0 = (i / petals) * Math.PI * 2;
-      const a1 = ((i + 1) / petals) * Math.PI * 2;
-      const grad = ctx.createRadialGradient(x, y, r * 0.4, x, y, r);
-      grad.addColorStop(0, GLASS[i % GLASS.length]);
-      grad.addColorStop(1, "#0a0c18");
-      ctx.fillStyle = grad;
-      ctx.globalAlpha = 0.75;
+  private paintRamp(ctx: CanvasRenderingContext2D, pts: number[][], w: number) {
+    const path = () => {
       ctx.beginPath();
-      ctx.moveTo(x + Math.cos(a0) * r * 0.42, y + Math.sin(a0) * r * 0.42);
-      ctx.arc(x, y, r, a0 + 0.05, a1 - 0.05);
-      ctx.lineTo(x + Math.cos(a1) * r * 0.42, y + Math.sin(a1) * r * 0.42);
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+        const my = (pts[i][1] + pts[i + 1][1]) / 2;
+        ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last[0], last[1]);
+    };
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    path();
+    ctx.strokeStyle = "#ffd23a";
+    ctx.lineWidth = w + 8;
+    ctx.stroke();
+    path();
+    ctx.strokeStyle = "#7b3fd0";
+    ctx.lineWidth = w;
+    ctx.stroke();
+    path();
+    ctx.strokeStyle = "#b48cff";
+    ctx.lineWidth = w * 0.35;
+    ctx.globalAlpha = 0.6;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    // Chevrons pointing up the ramp.
+    ctx.fillStyle = "#ffe9ff";
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[i + 1];
+      const a = Math.atan2(y1 - y0, x1 - x0) + Math.PI / 2;
+      ctx.save();
+      ctx.translate((x0 + x1) / 2, (y0 + y1) / 2);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(-10, 6);
+      ctx.lineTo(0, -6);
+      ctx.lineTo(10, 6);
+      ctx.lineTo(6, 8);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(-6, 8);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = "#e0a52e";
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.34, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
   }
 
+  /** Grey bevelled walls around the table, like the era's flat-shaded cabinets. */
   private buildCabinet() {
     const add = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mesh.position.set(x, y, z);
-      mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.scene.add(mesh);
       return mesh;
     };
-    const len = TABLE_H * S + 0.6;
-    // Side rails: wood with a chrome lockdown trim on top.
-    add(0.35, 0.7, len, wx(-17), 0.25, 0.1, this.m.wood);
-    add(0.35, 0.7, len, wx(617), 0.25, 0.1, this.m.wood);
-    add(0.38, 0.04, len, wx(-17), 0.62, 0.1, this.m.bronze);
-    add(0.38, 0.04, len, wx(617), 0.62, 0.1, this.m.bronze);
-    // Back of the table.
-    add(TABLE_W * S + 0.7, 0.9, 0.3, 0, 0.35, wz(-15), this.m.wood);
-    // Apron at the bottom, which hides drained balls.
-    add(TABLE_W * S, 0.22, 0.55, 0, 0.11, wz(1022), this.m.rail);
-    add(TABLE_W * S, 0.03, 0.57, 0, 0.235, wz(1022), this.m.chrome);
-    // Floor under everything, for the fog to sit on.
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x05060d, roughness: 1 }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.4;
-    this.scene.add(floor);
+    const len = TABLE_H * S + 0.5;
+    add(0.3, 0.9, len, wx(-15), 0.35, 0.05, this.m.wall);
+    add(0.3, 0.9, len, wx(615), 0.35, 0.05, this.m.wall);
+    add(0.3, 0.06, len, wx(-15), 0.82, 0.05, this.m.wallDark);
+    add(0.3, 0.06, len, wx(615), 0.82, 0.05, this.m.wallDark);
+    add(TABLE_W * S + 0.6, 1.1, 0.3, 0, 0.45, wz(-15), this.m.wall);
+    // Apron, which hides drained balls.
+    add(TABLE_W * S, 0.22, 0.5, 0, 0.11, wz(1020), this.m.wallDark);
+    add(TABLE_W * S, 0.03, 0.52, 0, 0.235, wz(1020), this.m.red);
   }
 
-  /** Every wall is a lacquered rail with a bronze cap, drawn as two instanced box sets. */
+  /** Red lacquered rails with gold caps for every wall. */
   private buildWalls() {
     const segs: Seg[] = [...WALLS, GATE];
     const box = new THREE.BoxGeometry(1, 1, 1);
     const body = new THREE.InstancedMesh(box, this.m.rail, segs.length);
-    const cap = new THREE.InstancedMesh(box, this.m.bronze, segs.length);
+    const cap = new THREE.InstancedMesh(box, this.m.gold, segs.length);
     body.castShadow = cap.castShadow = true;
     body.receiveShadow = true;
     const mtx = new THREE.Matrix4();
@@ -351,47 +406,83 @@ export class Renderer3D {
       const dx = s.b.x - s.a.x;
       const dy = s.b.y - s.a.y;
       const len = Math.hypot(dx, dy) * S;
-      const isGate = s === GATE;
-      const h = isGate ? 0.05 : 0.26;
+      const h = s === GATE ? 0.05 : 0.24;
       q.setFromAxisAngle(up, -Math.atan2(dy, dx));
       const pos = new THREE.Vector3(wx((s.a.x + s.b.x) / 2), h / 2, wz((s.a.y + s.b.y) / 2));
-      mtx.compose(pos, q, new THREE.Vector3(len + 0.05, h, 0.06));
+      mtx.compose(pos, q, new THREE.Vector3(len + 0.05, h, 0.07));
       body.setMatrixAt(i, mtx);
-      mtx.compose(new THREE.Vector3(pos.x, h + 0.012, pos.z), q, new THREE.Vector3(len + 0.06, 0.025, 0.085));
+      mtx.compose(new THREE.Vector3(pos.x, h + 0.015, pos.z), q, new THREE.Vector3(len + 0.06, 0.03, 0.1));
       cap.setMatrixAt(i, mtx);
     });
     this.scene.add(body, cap);
   }
 
-  /** The bells: bronze, on ivory bumper skirts with a lit ring. */
+  /** Raised wire ramps: two shiny tubes on chrome posts, high enough to pass over the ball. */
+  private buildWireforms() {
+    const wire = (pts: number[][], height: number, mat: THREE.Material, gap = 7) => {
+      for (const side of [-1, 1]) {
+        const curvePts = pts.map(([x, y], i) => {
+          const [nx, ny] = pts[Math.min(i + 1, pts.length - 1)];
+          const [px, py] = pts[Math.max(i - 1, 0)];
+          const tx = nx - px;
+          const ty = ny - py;
+          const l = Math.hypot(tx, ty) || 1;
+          return new THREE.Vector3(wx(x + (-ty / l) * gap * side), height, wz(y + (tx / l) * gap * side));
+        });
+        const curve = new THREE.CatmullRomCurve3(curvePts);
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 0.018, 8), mat);
+        tube.castShadow = true;
+        this.scene.add(tube);
+      }
+      const post = new THREE.CylinderGeometry(0.012, 0.012, height, 6);
+      for (let i = 0; i < pts.length; i += 2) {
+        const p = new THREE.Mesh(post, this.m.chrome);
+        p.position.set(wx(pts[i][0]), height / 2, wz(pts[i][1]));
+        this.scene.add(p);
+      }
+    };
+    // Around the top of the arc, from the shooter lane to the upper left.
+    const arc: number[][] = [];
+    for (let a = -0.25; a >= -Math.PI + 0.2; a -= 0.18) arc.push([ARC.cx + Math.cos(a) * (ARC.r - 22), ARC.cy + Math.sin(a) * (ARC.r - 22)]);
+    wire(arc, 0.62, this.m.red);
+    // Down the left side to the gargoyles.
+    wire([[52, 300], [50, 360], [50, 420]], 0.55, this.m.chrome);
+  }
+
+  /** Bells on red pop-bumper skirts, with white caps ringed in lamps. */
   private buildBells() {
     const profile = [
       [0.0, 0.46], [0.05, 0.46], [0.08, 0.43], [0.1, 0.36], [0.115, 0.26], [0.13, 0.17], [0.17, 0.09], [0.22, 0.05], [0.235, 0.03],
       [0.225, 0.02], [0.18, 0.05], [0.12, 0.12], [0.0, 0.12],
     ].map(([r, h]) => new THREE.Vector2(r, h));
-    const bellGeo = new THREE.LatheGeometry(profile, 48);
-    const skirt = new THREE.CylinderGeometry(0.29, 0.31, 0.1, 40);
-    const ring = new THREE.TorusGeometry(0.3, 0.025, 10, 48);
+    const bellGeo = new THREE.LatheGeometry(profile, 40);
+    const skirt = new THREE.CylinderGeometry(0.28, 0.31, 0.12, 32);
+    const ring = new THREE.TorusGeometry(0.3, 0.03, 10, 40);
+    const capGeo = new THREE.CylinderGeometry(0.2, 0.26, 0.05, 32);
     const crown = new THREE.TorusGeometry(0.035, 0.012, 8, 20);
-    for (const b of BELLS) {
-      const base = new THREE.Mesh(skirt, this.m.ivory);
-      base.position.set(wx(b.x), 0.05, wz(b.y));
+    BELLS.forEach((b, i) => {
+      const base = new THREE.Mesh(skirt, this.m.red);
+      base.position.set(wx(b.x), 0.06, wz(b.y));
       base.castShadow = base.receiveShadow = true;
-      const lamp = this.lamp(ring, "#ffd27a");
+      const lamp = this.lamp(ring, "#ffe14a");
       lamp.mesh.rotation.x = Math.PI / 2;
-      lamp.mesh.position.set(wx(b.x), 0.1, wz(b.y));
+      lamp.mesh.position.set(wx(b.x), 0.12, wz(b.y));
       this.bellRings.push(lamp);
+      const cap = this.lamp(capGeo, ["#ffffff", "#9cf0ff", "#ffffff"][i]);
+      cap.mat.color.set(0xf4f4f4);
+      cap.mesh.position.set(wx(b.x), 0.145, wz(b.y));
+      this.bellCaps.push(cap);
       const group = new THREE.Group();
-      group.position.set(wx(b.x), 0.1, wz(b.y));
-      const bell = new THREE.Mesh(bellGeo, this.m.bronze);
+      group.position.set(wx(b.x), 0.16, wz(b.y));
+      const bell = new THREE.Mesh(bellGeo, this.m.gold);
       bell.castShadow = true;
       group.add(bell);
-      const top = new THREE.Mesh(crown, this.m.bronze);
+      const top = new THREE.Mesh(crown, this.m.gold);
       top.position.y = 0.48;
       group.add(top);
-      this.scene.add(base, lamp.mesh, group);
+      this.scene.add(base, lamp.mesh, cap.mesh, group);
       this.bellGroups.push(group);
-    }
+    });
   }
 
   private buildSlings() {
@@ -401,15 +492,26 @@ export class Renderer3D {
     ];
     backs.forEach((pts, i) => {
       const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(wx(p.x), -wz(p.y))));
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2 });
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.18, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1 });
       geo.rotateX(-Math.PI / 2);
-      const lamp: Lamp = this.lampFromMat(new THREE.MeshStandardMaterial({ color: 0x3b2a63, roughness: 0.3, emissive: 0xffc46a, emissiveIntensity: 0 }), geo);
+      const mat = new THREE.MeshPhongMaterial({ color: 0xd0182c, shininess: 80, specular: 0xffffff, emissive: 0xffe14a, emissiveIntensity: 0 });
+      const lamp: Lamp = { mesh: new THREE.Mesh(geo, mat), mat, base: new THREE.Color(0xffe14a) };
       lamp.mesh.castShadow = true;
       this.scene.add(lamp.mesh);
       this.slingLamps.push(lamp);
-      // White rubber across the kicker face.
-      const s = SLINGS[i];
-      this.scene.add(this.bar(s, this.m.rubberWhite, 0.13, 0.05));
+      // White outline on every edge, thick rubber on the kicker face.
+      for (let k = 0; k < 3; k++) {
+        const a = pts[k];
+        const b = pts[(k + 1) % 3];
+        const bar = this.bar({ a, b, e: 0 }, this.m.white, k === 2 ? 0.16 : 0.2, k === 2 ? 0.06 : 0.025);
+        this.scene.add(bar);
+        if (k === 2) {
+          // The kicker face: it jumps out toward the middle of the table when the sling fires.
+          const nx = i === 0 ? 1 : -1;
+          this.slingFaces.push({ mesh: bar, rest: bar.position.clone(), out: new THREE.Vector3(nx * 0.9, 0, -0.42).normalize() });
+        }
+      }
+      void SLINGS;
     });
   }
 
@@ -417,42 +519,42 @@ export class Renderer3D {
     const dx = s.b.x - s.a.x;
     const dy = s.b.y - s.a.y;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(dx, dy) * S, h, t), mat);
-    mesh.position.set(wx((s.a.x + s.b.x) / 2), h / 2 + 0.02, wz((s.a.y + s.b.y) / 2));
+    mesh.position.set(wx((s.a.x + s.b.x) / 2), h / 2 + 0.01, wz((s.a.y + s.b.y) / 2));
     mesh.rotation.y = -Math.atan2(dy, dx);
     mesh.castShadow = true;
     return mesh;
   }
 
   private buildPosts() {
-    const postGeo = new THREE.CylinderGeometry(0.035, 0.04, 0.3, 16);
-    const rubber = new THREE.TorusGeometry(0.06, 0.022, 8, 20);
+    const postGeo = new THREE.CylinderGeometry(0.035, 0.04, 0.3, 14);
+    const rubber = new THREE.TorusGeometry(0.06, 0.024, 8, 20);
     const spots = [...POSTS, { x: 112, y: 735 }, { x: 438, y: 735 }];
     for (const p of spots) {
       const post = new THREE.Mesh(postGeo, this.m.chrome);
       post.position.set(wx(p.x), 0.15, wz(p.y));
       post.castShadow = true;
-      const ring = new THREE.Mesh(rubber, this.m.rubberRed);
+      const ring = new THREE.Mesh(rubber, this.m.rubber);
       ring.rotation.x = Math.PI / 2;
       ring.position.set(wx(p.x), 0.1, wz(p.y));
       this.scene.add(post, ring);
     }
-    // Lane guide tips get chrome caps too.
+    const capGeo = new THREE.SphereGeometry(0.045, 12, 8);
     for (const x of [155, 215, 275, 335, 395]) {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), this.m.chrome);
+      const cap = new THREE.Mesh(capGeo, this.m.yellow);
       cap.position.set(wx(x), 0.3, wz(172));
       this.scene.add(cap);
     }
   }
 
-  /** Gargoyle drop targets, with a face painted on the front. */
+  /** Gargoyle drop targets: yellow, with a grinning face. */
   private buildDrops() {
     const c = document.createElement("canvas");
     c.width = 64;
     c.height = 96;
     const ctx = c.getContext("2d")!;
-    ctx.fillStyle = "#cfc4a6";
+    ctx.fillStyle = "#ffd23a";
     ctx.fillRect(0, 0, 64, 96);
-    ctx.fillStyle = "#4a3b22";
+    ctx.fillStyle = "#3a1a00";
     ctx.beginPath();
     ctx.moveTo(10, 26);
     ctx.lineTo(22, 12);
@@ -461,18 +563,17 @@ export class Renderer3D {
     ctx.lineTo(42, 12);
     ctx.lineTo(38, 30);
     ctx.fill();
-    ctx.fillStyle = "#c2304a";
+    ctx.fillStyle = "#e0182c";
     ctx.fillRect(18, 36, 10, 8);
     ctx.fillRect(36, 36, 10, 8);
-    ctx.fillStyle = "#4a3b22";
+    ctx.fillStyle = "#3a1a00";
     ctx.fillRect(16, 60, 32, 6);
     for (let i = 0; i < 4; i++) ctx.fillRect(18 + i * 8, 66, 4, 6);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 });
+    const face = new THREE.MeshPhongMaterial({ map: tex, shininess: 60 });
     const geo = new THREE.BoxGeometry(0.07, 0.3, 0.38);
-    // Box faces: +x first. The face texture goes on +x, toward the playfield.
-    const mats = [face, this.m.ivory, this.m.ivory, this.m.ivory, this.m.ivory, this.m.ivory];
+    const mats = [face, this.m.yellow, this.m.yellow, this.m.yellow, this.m.yellow, this.m.yellow];
     for (const d of DROPS) {
       const mesh = new THREE.Mesh(geo, mats);
       mesh.position.set(wx(d.x) - 0.02, 0.15, wz(d.y));
@@ -482,37 +583,30 @@ export class Renderer3D {
     }
   }
 
-  /** The chapel: a dark saucer with a bronze rim and an arched door on the wall behind. */
+  /** The chapel: a dark saucer with a gold rim and a glowing arched door on the wall. */
   private buildChapel() {
     const hole = new THREE.Mesh(new THREE.CircleGeometry(0.17, 32), this.m.hole);
     hole.rotation.x = -Math.PI / 2;
     hole.position.set(wx(SAUCER.x), 0.004, wz(SAUCER.y));
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.022, 10, 36), this.m.bronze);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 10, 36), this.m.gold);
     rim.rotation.x = Math.PI / 2;
     rim.position.set(wx(SAUCER.x), 0.02, wz(SAUCER.y));
     this.scene.add(hole, rim);
-    // Arched door, standing against the right wall.
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.17, 0);
-    shape.lineTo(-0.17, 0.25);
-    shape.absarc(0, 0.25, 0.17, Math.PI, 0, true);
-    shape.lineTo(0.17, 0);
-    shape.closePath();
-    const doorGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false });
-    const frame = new THREE.Mesh(doorGeo, this.m.wood);
+    const arch = (w: number, h: number) => {
+      const s = new THREE.Shape();
+      s.moveTo(-w, 0);
+      s.lineTo(-w, h);
+      s.absarc(0, h, w, Math.PI, 0, true);
+      s.lineTo(w, 0);
+      s.closePath();
+      return s;
+    };
+    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(arch(0.17, 0.25), { depth: 0.04, bevelEnabled: false }), this.m.purple);
     frame.rotation.y = -Math.PI / 2;
     frame.position.set(wx(517), 0, wz(SAUCER.y));
     frame.castShadow = true;
-    const inner = new THREE.Shape();
-    inner.moveTo(-0.11, 0);
-    inner.lineTo(-0.11, 0.24);
-    inner.absarc(0, 0.24, 0.11, Math.PI, 0, true);
-    inner.lineTo(0.11, 0);
-    inner.closePath();
-    this.chapelGlow = this.lampFromMat(
-      new THREE.MeshStandardMaterial({ color: 0x1a0d04, emissive: 0xffa040, emissiveIntensity: 0.2, side: THREE.DoubleSide }),
-      new THREE.ShapeGeometry(inner),
-    );
+    const mat = new THREE.MeshPhongMaterial({ color: 0x1a0d04, emissive: 0xffa040, emissiveIntensity: 0.2, side: THREE.DoubleSide });
+    this.chapelGlow = { mesh: new THREE.Mesh(new THREE.ShapeGeometry(arch(0.11, 0.24)), mat), mat, base: new THREE.Color(0xffa040) };
     this.chapelGlow.mesh.rotation.y = -Math.PI / 2;
     this.chapelGlow.mesh.position.set(wx(515), 0.005, wz(SAUCER.y));
     this.scene.add(frame, this.chapelGlow.mesh);
@@ -520,21 +614,17 @@ export class Renderer3D {
 
   private lamp(geo: THREE.BufferGeometry, color: string): Lamp {
     const base = new THREE.Color(color);
-    const mat = new THREE.MeshStandardMaterial({
-      color: base.clone().multiplyScalar(0.18),
+    const mat = new THREE.MeshPhongMaterial({
+      color: base.clone().multiplyScalar(0.3),
       emissive: base,
-      emissiveIntensity: 0.05,
-      roughness: 0.25,
-      metalness: 0,
+      emissiveIntensity: 0.1,
+      shininess: 120,
+      specular: 0xffffff,
     });
     return { mesh: new THREE.Mesh(geo, mat), mat, base };
   }
 
-  private lampFromMat(mat: THREE.MeshStandardMaterial, geo: THREE.BufferGeometry): Lamp {
-    return { mesh: new THREE.Mesh(geo, mat), mat, base: mat.emissive.clone() };
-  }
-
-  /** A flat insert set into the playfield. */
+  /** A domed insert set into the playfield, with a chrome bezel. */
   private insert(geo: THREE.BufferGeometry, color: string, x: number, y: number, rot = 0): Lamp {
     const l = this.lamp(geo, color);
     l.mesh.rotation.set(-Math.PI / 2, 0, rot);
@@ -543,9 +633,11 @@ export class Renderer3D {
     return l;
   }
 
+  private round(r: number) {
+    return new THREE.CircleGeometry(r, 20);
+  }
+
   private buildLamps() {
-    const disc = new THREE.CircleGeometry(0.1, 28);
-    const small = new THREE.CircleGeometry(0.05, 20);
     const arrowShape = new THREE.Shape();
     arrowShape.moveTo(0, 0.16);
     arrowShape.lineTo(0.1, -0.06);
@@ -553,29 +645,54 @@ export class Renderer3D {
     arrowShape.lineTo(-0.1, -0.06);
     arrowShape.closePath();
     const arrow = new THREE.ShapeGeometry(arrowShape);
+    const smallArrow = arrow.clone().scale(0.6, 0.6, 1);
     const diamond = new THREE.CircleGeometry(0.06, 4);
+    const big = this.round(0.075);
+    const mid = this.round(0.055);
+    const small = this.round(0.04);
 
-    for (let m = 0; m < 4; m++) this.multLamps.push(this.insert(disc, "#ffb547", 215 + m * 40, 488));
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
-      this.roseLamps.push(this.insert(small, GLASS[i % GLASS.length], 275 + Math.cos(a) * 112, 610 + Math.sin(a) * 112));
+    // Bonus multiplier lamps.
+    for (let m = 0; m < 4; m++) this.multLamps.push(this.insert(big, "#ffb21a", 215 + m * 40, 452));
+    // The central ring: an inner ring that chases and an outer ring that fills with mission progress.
+    const ringColors = ["#ff3a3a", "#ffe14a", "#3aff7a", "#3ab4ff"];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      this.innerRing.push(this.insert(mid, "#ff8a1a", RING_CENTER.x + Math.cos(a) * 58, RING_CENTER.y + Math.sin(a) * 58));
     }
-    for (let i = 0; i < 5; i++) this.rankLamps.push(this.insert(diamond, "#9fd2ff", 215 + i * 30, 800));
-    // Arrows. The shape points along +y; on the table that's up (away from the player).
-    this.chapelArrow = this.insert(arrow, "#ffb547", 428, 575, -0.75);
-    this.dropArrow = this.insert(arrow, "#ff5a5a", 92, 520, 1.57);
-    this.orbitArrow = this.insert(arrow, "#5ab0ff", 125, 340, 0.6);
-    this.inlaneArrows = [this.insert(arrow, "#62e0a0", 97, 780, Math.PI), this.insert(arrow, "#62e0a0", 453, 780, Math.PI)];
-    this.againLamp = this.insert(new THREE.CircleGeometry(0.075, 24), "#ff6a6a", 275, 958);
-    this.extraLamp = this.insert(new THREE.CircleGeometry(0.075, 24), "#62e0a0", SAUCER.x - 8, 585);
-    // Candles over the top lanes.
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 - Math.PI / 2;
+      this.outerRing.push(this.insert(mid, ringColors[i % 4], RING_CENTER.x + Math.cos(a) * 96, RING_CENTER.y + Math.sin(a) * 96));
+    }
+    this.ringCore = this.insert(this.round(0.22), "#5ad8ff", RING_CENTER.x, RING_CENTER.y);
+    for (let i = 0; i < 8; i++) this.rankLamps.push(this.insert(diamond, "#9fd2ff", 205 + i * 20, 818));
+    // Mission select lamps beside the gargoyles, and the chapel level lamps under the saucer.
+    DROPS.forEach((d, i) => this.selectLamps.push(this.insert(mid, ["#ff3a3a", "#ffe14a", "#3ab4ff"][i], 82, d.y)));
+    for (let i = 0; i < 4; i++) this.chapelLevelLamps.push(this.insert(small, "#ff8a1a", 440 + i * 20, 615));
+    // Lamp columns down both sides of the ring.
+    for (let i = 0; i < 6; i++) {
+      this.leftColumn.push(this.insert(small, i % 2 ? "#ffe14a" : "#ff3a3a", 150, 560 + i * 26));
+      this.rightColumn.push(this.insert(small, i % 2 ? "#ffe14a" : "#3aff7a", 400, 560 + i * 26));
+    }
+    // A chase row under the logo.
+    for (let i = 0; i < 9; i++) this.bottomRow.push(this.insert(small, ["#ff3a3a", "#ffe14a", "#3ab4ff"][i % 3], 195 + i * 20, 795));
+    // Arrows under each bell, and at every shot.
+    BELLS.forEach((b) => this.bellArrows.push(this.insert(smallArrow, "#ffe14a", b.x, b.y + 50)));
+    this.chapelArrow = this.insert(arrow, "#ffb21a", 425, 572, -0.75);
+    this.dropArrow = this.insert(arrow, "#ff3a3a", 112, 512, 1.57);
+    this.orbitArrow = this.insert(arrow, "#3ab4ff", 125, 345, 0.6);
+    this.inlaneArrows = [this.insert(arrow, "#3aff7a", 97, 790, Math.PI), this.insert(arrow, "#3aff7a", 453, 790, Math.PI)];
+    this.outlaneLamps = [this.insert(mid, "#ff3a3a", 52, 800), this.insert(mid, "#ff3a3a", 498, 800)];
+    this.againLamp = this.insert(this.round(0.08), "#ff3a3a", 275, 960);
+    this.extraLamp = this.insert(this.round(0.075), "#3aff7a", SAUCER.x - 10, 588);
+    // Lane lamps and candles over the top lanes.
+    for (const lane of LANES) this.laneLamps.push(this.insert(mid, "#ff3a3a", lane.x, 182));
     const candleGeo = new THREE.CylinderGeometry(0.035, 0.04, 0.14, 12);
     const flameGeo = new THREE.ConeGeometry(0.03, 0.09, 10);
     for (const lane of LANES) {
-      const candle = new THREE.Mesh(candleGeo, this.m.ivory);
+      const candle = new THREE.Mesh(candleGeo, this.m.white);
       candle.position.set(wx(lane.x), 0.07, wz(100));
       candle.castShadow = true;
-      const flame = this.lamp(flameGeo, "#ffb547");
+      const flame = this.lamp(flameGeo, "#ffb21a");
       flame.mesh.position.set(wx(lane.x), 0.19, wz(100));
       this.scene.add(candle, flame.mesh);
       this.candles.push(flame);
@@ -595,9 +712,9 @@ export class Renderer3D {
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, 0.02, 0);
     const pin = new THREE.CylinderGeometry(0.03, 0.03, 0.15, 12);
-    for (const f of [0, 1]) {
+    for (let f = 0; f < 2; f++) {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(geo, [this.m.ivory, this.m.rubberRed]);
+      const body = new THREE.Mesh(geo, [this.m.flipper, this.m.red]);
       body.castShadow = true;
       g.add(body);
       const cap = new THREE.Mesh(pin, this.m.chrome);
@@ -605,7 +722,6 @@ export class Renderer3D {
       g.add(cap);
       this.scene.add(g);
       this.flipperGroups.push(g);
-      void f;
     }
   }
 
@@ -614,7 +730,7 @@ export class Renderer3D {
     const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.6, 12), this.m.chrome);
     rod.rotation.x = Math.PI / 2;
     rod.position.set(0, 0.1, 0.3);
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20), this.m.rubberRed);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20), this.m.red);
     tip.rotation.x = Math.PI / 2;
     tip.position.set(0, 0.1, 0.0);
     this.plunger.add(rod, tip);
@@ -626,7 +742,7 @@ export class Renderer3D {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(max * 3), 3));
     geo.setDrawRange(0, 0);
-    const mat = new THREE.PointsMaterial({ color: 0xffd98a, size: 0.05, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mat = new THREE.PointsMaterial({ color: 0xffe68a, size: 0.05, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false;
     this.scene.add(pts);
@@ -636,18 +752,41 @@ export class Renderer3D {
   private ensureBalls(n: number) {
     const geo = new THREE.SphereGeometry(BALL_R * S, 32, 20);
     const blob = this.blobTexture();
+    // A chrome ball: a tiny reflection map painted with a bright sky and dark floor.
+    const ballMat = new THREE.MeshPhongMaterial({ color: 0xc9ced8, shininess: 200, specular: 0xffffff, envMap: this.ballEnv(), reflectivity: 0.6 });
     while (this.ballMeshes.length < n) {
-      const mesh = new THREE.Mesh(geo, this.m.chrome);
+      const mesh = new THREE.Mesh(geo, ballMat);
       mesh.castShadow = true;
       const shadow = new THREE.Mesh(
         new THREE.PlaneGeometry(0.34, 0.34),
-        new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: 0.55 }),
+        new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: 0.6 }),
       );
       shadow.rotation.x = -Math.PI / 2;
       this.scene.add(mesh, shadow);
       this.ballMeshes.push(mesh);
       this.ballShadows.push(shadow);
     }
+  }
+
+  private envCache: THREE.Texture | null = null;
+  private ballEnv() {
+    if (this.envCache) return this.envCache;
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 64;
+    const ctx = c.getContext("2d")!;
+    const g = ctx.createLinearGradient(0, 0, 0, 64);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.45, "#8fa0ff");
+    g.addColorStop(0.55, "#20244a");
+    g.addColorStop(1, "#05060f");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.envCache = tex;
+    return tex;
   }
 
   private blobCache: THREE.Texture | null = null;
@@ -671,7 +810,7 @@ export class Renderer3D {
     const v = typeof on === "number" ? on : on ? 1 : 0;
     if (color) l.mat.emissive.set(color);
     else l.mat.emissive.copy(l.base);
-    l.mat.emissiveIntensity = 0.04 + v * 2.6;
+    l.mat.emissiveIntensity = 0.12 + v * 2.2;
   }
 
   private blink(rate = 3) {
@@ -679,11 +818,17 @@ export class Renderer3D {
     return Math.floor(this.time * rate) % 2 === 0;
   }
 
+  /** A moving chase: true for lamps near the head. */
+  private chase(i: number, n: number, rate: number, width = 2) {
+    if (this.reducedMotion) return i % 3 === 0;
+    const head = Math.floor(this.time * rate) % n;
+    return (i - head + n) % n < width;
+  }
+
   draw(g: Engine, dt: number) {
     this.time += dt;
     this.resize();
 
-    // Balls.
     this.ensureBalls(g.balls.length);
     this.ballMeshes.forEach((mesh, i) => {
       const b = g.balls[i];
@@ -691,10 +836,9 @@ export class Renderer3D {
       mesh.visible = shadow.visible = !!b;
       if (!b) return;
       mesh.position.set(wx(b.x), BALL_R * S, wz(b.y));
-      shadow.position.set(wx(b.x) + 0.05, 0.008, wz(b.y) + 0.04);
+      shadow.position.set(wx(b.x) + 0.04, 0.008, wz(b.y) - 0.04);
     });
 
-    // Flippers.
     g.flippers.forEach((f, i) => {
       const grp = this.flipperGroups[i];
       const tip = flipperTip(f);
@@ -702,63 +846,73 @@ export class Renderer3D {
       grp.rotation.y = -Math.atan2(tip.y - f.y, tip.x - f.x);
     });
 
-    // Bells swing when struck.
     this.bellGroups.forEach((grp, i) => {
       const k = g.bellFlash[i] / 0.22;
       grp.rotation.x = this.reducedMotion ? 0 : Math.sin(k * Math.PI * 3) * 0.3 * k;
       grp.rotation.z = this.reducedMotion ? 0 : Math.cos(k * Math.PI * 3) * 0.15 * k;
-      this.set(this.bellRings[i], k > 0 ? 1 : 0.15);
+      this.set(this.bellRings[i], k > 0 ? 1 : 0.3);
+      this.set(this.bellCaps[i], k > 0 ? 0.9 : 0.05);
     });
-    this.slingLamps.forEach((l, i) => this.set(l, g.slingFlash[i] > 0 ? 0.9 : 0));
+    this.slingLamps.forEach((l, i) => this.set(l, g.slingFlash[i] > 0 ? 1 : 0));
+    this.slingFaces.forEach((f, i) => {
+      const k = this.reducedMotion ? 0 : Math.sin((g.slingFlash[i] / 0.15) * Math.PI) * 0.07;
+      f.mesh.position.copy(f.rest).addScaledVector(f.out, k);
+    });
 
-    // Drop targets sink when hit.
     this.dropMeshes.forEach((mesh, i) => {
       const target = g.drops[i] ? -0.17 : 0.15;
       mesh.position.y += (target - mesh.position.y) * Math.min(1, dt * 18);
     });
 
-    // Plunger pulls back with the rope.
     this.plunger.position.set(wx(LANE_X), 0, wz(LANE_REST_Y + BALL_R + 6 + g.plunge * 26));
 
-    // Lamps.
     const playing = g.phase === "play";
-    LANES.forEach((_, i) => this.set(this.candles[i], g.lanes[i] ? (this.reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(this.time * 20 + i)) : 0));
+    const mission = g.mission;
+    const kind: MissionKind | null = mission ? MISSION_TIERS[mission.tier][mission.i].kind : null;
+    const skill = playing && (g.skillLive || (g.ballWaiting && g.balls.length === 1));
+    LANES.forEach((_, i) => {
+      this.set(this.candles[i], g.lanes[i] ? (this.reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(this.time * 20 + i)) : 0);
+      this.set(this.laneLamps[i], skill && i === g.skillLane ? this.blink(8) : g.lanes[i] || (kind === "lanes" && this.blink(2)));
+    });
+    this.selectLamps.forEach((l, i) => this.set(l, mission ? 0.05 : g.selected === i ? 1 : g.selected === null && playing && this.chase(i, 3, 2, 1) ? 0.7 : 0.05));
+    this.chapelLevelLamps.forEach((l, i) => this.set(l, g.chapelLevel > i ? 1 : g.chapelLevel === i && g.chapelT > 0 && this.blink(3) ? 0.6 : 0.05));
     this.multLamps.forEach((l, i) => this.set(l, g.mult >= i + 2));
     this.rankLamps.forEach((l, i) => this.set(l, g.rank > i));
-    const mission = g.mission;
     if (mission) {
-      const lit = Math.round((mission.progress / MISSIONS[mission.i].goal) * 16);
-      this.roseLamps.forEach((l, i) => this.set(l, i < lit ? 1 : 0.06));
+      const lit = Math.round((mission.progress / MISSION_TIERS[mission.tier][mission.i].goal) * 20);
+      this.outerRing.forEach((l, i) => this.set(l, i < lit ? 1 : i === lit && this.blink(4) ? 0.6 : 0.05));
+      this.set(this.ringCore, this.reducedMotion ? 0.8 : 0.6 + 0.4 * Math.sin(this.time * 4));
     } else {
-      // Attract chase around the rose window.
-      const head = Math.floor(this.time * 10) % 16;
-      this.roseLamps.forEach((l, i) =>
-        this.set(l, this.reducedMotion ? 0.35 : (i - head + 16) % 16 < 3 ? 0.8 : 0.05),
-      );
+      this.outerRing.forEach((l, i) => this.set(l, this.chase(i, 20, 14, 4) ? 0.9 : 0.08));
+      this.set(this.ringCore, 0.35);
     }
-    const chapelColor = g.jackpotLit ? "#ffb547" : g.extraBallLit ? "#62e0a0" : "#5ab0ff";
-    this.set(this.chapelArrow, playing && (g.jackpotLit || g.extraBallLit || !mission) && this.blink(), chapelColor);
-    this.set(this.chapelGlow, g.jackpotLit || g.saucerFlash > 0 ? 1 : 0.1);
+    this.innerRing.forEach((l, i) => this.set(l, this.chase(11 - i, 12, 9, 3) ? 0.9 : 0.1));
+    this.bottomRow.forEach((l, i) => this.set(l, this.chase(i, 9, 7, 3) ? 0.9 : 0.1));
+    this.leftColumn.forEach((l, i) => this.set(l, g.jackpotLit ? this.blink(6) : this.chase(5 - i, 6, 5, 2) ? 0.7 : 0.08));
+    this.rightColumn.forEach((l, i) => this.set(l, g.jackpotLit ? !this.blink(6) : this.chase(5 - i, 6, 5, 2) ? 0.7 : 0.08));
+    this.bellArrows.forEach((l, i) => this.set(l, g.bellFlash[i] > 0 || (kind === "bells" && this.blink(3))));
+    const chapelColor = g.jackpotLit ? "#ffb21a" : g.extraBallLit ? "#3aff7a" : "#3ab4ff";
+    this.set(this.chapelArrow, playing && (g.jackpotLit || g.extraBallLit || g.selected !== null || kind === "chapel") && this.blink(), chapelColor);
+    this.set(this.chapelGlow, g.jackpotLit || g.saucerFlash > 0 ? 1 : 0.15);
     this.set(this.extraLamp, g.extraBallLit && this.blink(2));
-    this.set(this.dropArrow, playing && mission !== null && MISSIONS[mission.i].kind === "gargoyles" && this.blink());
-    this.set(this.orbitArrow, playing && mission !== null && MISSIONS[mission.i].kind === "orbits" && this.blink());
+    this.set(this.dropArrow, playing && (kind === "gargoyles" || (!mission && g.selected === null)) && this.blink());
+    this.set(this.orbitArrow, playing && kind === "orbits" && this.blink());
     const saving = g.ballSave > 0 && !g.ballWaiting;
     this.inlaneArrows.forEach((l) => this.set(l, saving && (g.ballSave > 2 || this.blink(6))));
+    this.outlaneLamps.forEach((l) => this.set(l, saving));
     this.set(this.againLamp, g.extraBalls > 0 || saving);
 
     this.updateSparks(dt);
 
-    // Camera, with a small shake on big hits.
     this.shake = Math.max(0, this.shake - dt * 0.12);
     const sx = this.shake ? (Math.random() - 0.5) * this.shake * 4 : 0;
     const sz = this.shake ? (Math.random() - 0.5) * this.shake * 4 : 0;
-    this.camera.position.set(this.baseCam.x + sx, this.baseCam.y, this.baseCam.z + sz);
+    this.camera.position.set(this.cam.x + sx, this.cam.y, this.cam.z + sz);
     this.camera.lookAt(this.lookAt);
     this.composer.render(dt);
   }
 
-  private baseCam = new THREE.Vector3(0, 12.4, 6.6);
-  private lookAt = new THREE.Vector3(0, 0, 0.35);
+  private cam = this.baseCam.clone();
 
   private resize() {
     const w = this.canvas.clientWidth;
@@ -769,9 +923,9 @@ export class Renderer3D {
     this.composer.setSize(w, h);
     this.bloom.resolution.set(w, h);
     this.camera.aspect = w / h;
-    // Keep the whole table in view: back the camera off on narrow screens.
-    const narrow = Math.max(0, 0.75 - this.camera.aspect);
-    this.baseCam.set(0, 12.4 + narrow * 9, 6.6 + narrow * 5);
+    // Keep the whole table in view: back the camera off on screens narrower than the stage.
+    const narrow = Math.max(0, 0.7 - this.camera.aspect);
+    this.cam.set(this.baseCam.x, this.baseCam.y + narrow * 9, this.baseCam.z + narrow * 6);
     this.camera.updateProjectionMatrix();
   }
 
