@@ -1,0 +1,484 @@
+import {
+  BALL_R, BELLS, DROPS, FLIPPERS, FLIPPER_LEN, GATE, LANES, LANE_REST_Y, LANE_X, POSTS, SAUCER, SLINGS, WALLS,
+  type Seg, type Vec,
+} from "./table";
+
+/** Things that happened this step, for sound and effects. */
+export type GameEvent =
+  | { kind: "flip"; side: number }
+  | { kind: "bell"; i: number; x: number; y: number }
+  | { kind: "sling"; i: number }
+  | { kind: "thud"; strength: number }
+  | { kind: "lane"; i: number }
+  | { kind: "lanesDone" }
+  | { kind: "drop"; i: number }
+  | { kind: "bank" }
+  | { kind: "saucer"; jackpot: boolean }
+  | { kind: "launch" }
+  | { kind: "save" }
+  | { kind: "drain" }
+  | { kind: "hour" }
+  | { kind: "multiball" }
+  | { kind: "gameOver" };
+
+export type Ball = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Waiting on the plunger. */
+  onPlunger: boolean;
+  /** Seconds left in the chapel saucer, or 0. */
+  held: number;
+  /** Ignores the saucer until this many seconds pass, so it can leave. */
+  saucerCooldown: number;
+};
+
+export type Flipper = { x: number; y: number; side: 1 | -1; angle: number; omega: number; up: boolean };
+
+export const FLIP_REST = 0.52;
+export const FLIP_UP = -0.48;
+const FLIP_SPEED_UP = 26;
+const FLIP_SPEED_DOWN = 16;
+const GRAVITY = 1450;
+const MAX_SPEED = 2600;
+const SUBSTEPS = 3;
+export const BALLS_PER_GAME = 3;
+const BALL_SAVE = 7;
+
+export type Phase = "ready" | "play" | "over";
+
+export class Engine {
+  phase: Phase = "ready";
+  balls: Ball[] = [];
+  flippers: Flipper[] = FLIPPERS.map((f) => ({ ...f, angle: FLIP_REST, omega: 0, up: false }));
+  score = 0;
+  ballNo = 1;
+  mult = 1;
+  lanes = [false, false, false, false];
+  drops = [false, false, false];
+  jackpotLit = false;
+  bellsRung = 0;
+  ballBells = 0;
+  ballSave = 0;
+  /** How far the plunger is pulled, 0 to 1; pulling while true. */
+  plunge = 0;
+  pulling = false;
+  /** Flash timers for lights, in seconds. */
+  bellFlash = [0, 0, 0];
+  slingFlash = [0, 0];
+  saucerFlash = 0;
+  /** Short message shown on the table, with seconds left. */
+  message: { text: string; t: number } | null = null;
+  events: GameEvent[] = [];
+  private dropResetT = 0;
+  private time = 0;
+
+  start() {
+    this.phase = "play";
+    this.score = 0;
+    this.ballNo = 1;
+    this.bellsRung = 0;
+    this.resetForBall();
+    this.say("Ball 1. Pull the rope to launch", 2.5);
+  }
+
+  private resetForBall() {
+    this.mult = 1;
+    this.lanes = [false, false, false, false];
+    this.drops = [false, false, false];
+    this.jackpotLit = false;
+    this.ballBells = 0;
+    this.ballSave = 0;
+    this.balls = [this.newLaneBall()];
+  }
+
+  private newLaneBall(): Ball {
+    return { x: LANE_X, y: LANE_REST_Y, vx: 0, vy: 0, onPlunger: true, held: 0, saucerCooldown: 0 };
+  }
+
+  private say(text: string, t = 1.8) {
+    this.message = { text, t };
+  }
+
+  private add(points: number) {
+    this.score += points * this.mult;
+  }
+
+  setFlipper(side: 0 | 1, up: boolean) {
+    const f = this.flippers[side];
+    if (f.up === up) return;
+    f.up = up;
+    if (up && this.phase === "play") {
+      this.events.push({ kind: "flip", side });
+      // Lane change: the flippers move the lit lanes along.
+      if (side === 0) this.lanes = [...this.lanes.slice(1), this.lanes[0]];
+      else this.lanes = [this.lanes[3], ...this.lanes.slice(0, 3)];
+    }
+  }
+
+  setPlunger(pulling: boolean) {
+    if (this.phase !== "play") return;
+    if (pulling) {
+      this.pulling = true;
+      return;
+    }
+    if (!this.pulling) return;
+    this.pulling = false;
+    const ball = this.balls.find((b) => b.onPlunger);
+    if (ball) this.launch(ball, this.plunge);
+    this.plunge = 0;
+  }
+
+  get ballWaiting() {
+    return this.balls.some((b) => b.onPlunger);
+  }
+
+  private launch(ball: Ball, power: number) {
+    ball.onPlunger = false;
+    ball.vy = -(1700 + 900 * power);
+    ball.vx = 0;
+    if (this.ballSave <= 0) this.ballSave = BALL_SAVE;
+    this.events.push({ kind: "launch" });
+  }
+
+  step(h: number) {
+    this.time += h;
+    if (this.message) {
+      this.message.t -= h;
+      if (this.message.t <= 0) this.message = null;
+    }
+    for (let i = 0; i < 3; i++) this.bellFlash[i] = Math.max(0, this.bellFlash[i] - h);
+    for (let i = 0; i < 2; i++) this.slingFlash[i] = Math.max(0, this.slingFlash[i] - h);
+    this.saucerFlash = Math.max(0, this.saucerFlash - h);
+    if (this.phase !== "play") {
+      for (const f of this.flippers) this.moveFlipper(f, h);
+      return;
+    }
+    if (this.pulling) this.plunge = Math.min(1, this.plunge + h * 1.1);
+    if (this.ballSave > 0 && !this.ballWaiting) this.ballSave = Math.max(0, this.ballSave - h);
+    if (this.dropResetT > 0) {
+      this.dropResetT -= h;
+      if (this.dropResetT <= 0) this.drops = [false, false, false];
+    }
+
+    const sh = h / SUBSTEPS;
+    for (let s = 0; s < SUBSTEPS; s++) {
+      for (const f of this.flippers) this.moveFlipper(f, sh);
+      for (const ball of this.balls) this.moveBall(ball, sh);
+      this.ballPairs();
+    }
+    this.checkDrains();
+  }
+
+  private moveFlipper(f: Flipper, h: number) {
+    const target = f.up ? FLIP_UP : FLIP_REST;
+    const speed = f.up ? FLIP_SPEED_UP : FLIP_SPEED_DOWN;
+    const prev = f.angle;
+    if (f.angle < target) f.angle = Math.min(target, f.angle + speed * h);
+    else if (f.angle > target) f.angle = Math.max(target, f.angle - speed * h);
+    f.omega = (f.angle - prev) / h;
+  }
+
+  private moveBall(b: Ball, h: number) {
+    if (b.onPlunger) {
+      b.x = LANE_X;
+      b.y = LANE_REST_Y + this.plunge * 26;
+      b.vx = b.vy = 0;
+      return;
+    }
+    if (b.held > 0) {
+      b.held -= h;
+      b.x = SAUCER.x;
+      b.y = SAUCER.y;
+      b.vx = b.vy = 0;
+      if (b.held <= 0) {
+        // Kick out toward the upper left of the table.
+        b.vx = -620 - Math.random() * 120;
+        b.vy = -760 - Math.random() * 160;
+        b.saucerCooldown = 0.6;
+      }
+      return;
+    }
+    b.saucerCooldown = Math.max(0, b.saucerCooldown - h);
+    b.vy += GRAVITY * h;
+    const speed = Math.hypot(b.vx, b.vy);
+    if (speed > MAX_SPEED) {
+      b.vx *= MAX_SPEED / speed;
+      b.vy *= MAX_SPEED / speed;
+    }
+    const py = b.y;
+    b.x += b.vx * h;
+    b.y += b.vy * h;
+
+    // A weak launch rolls back down the lane and settles on the plunger again.
+    if (b.x > 520 && b.y >= LANE_REST_Y && b.vy > 0) {
+      b.onPlunger = true;
+      b.x = LANE_X;
+      b.y = LANE_REST_Y;
+      b.vx = b.vy = 0;
+      return;
+    }
+
+    for (const s of WALLS) this.collideSeg(b, s, 0);
+    this.collideSeg(b, GATE, 0);
+    SLINGS.forEach((s, i) => {
+      if (this.collideSeg(b, s, 0) > 120) {
+        // The slingshot kicks the ball away along its face normal.
+        const n = segNormalToward(s, b);
+        b.vx += n.x * 620;
+        b.vy += n.y * 620;
+        this.slingFlash[i] = 0.15;
+        this.add(10);
+        this.events.push({ kind: "sling", i });
+      }
+    });
+    for (const p of POSTS) this.collideCircle(b, p.x, p.y, p.r, 0.4);
+    BELLS.forEach((bell, i) => {
+      if (this.collideCircle(b, bell.x, bell.y, bell.r, 0.2) > 0) {
+        const dx = b.x - bell.x;
+        const dy = b.y - bell.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const out = (b.vx * dx + b.vy * dy) / d;
+        const kick = Math.max(0, 820 - out);
+        b.vx += (dx / d) * kick;
+        b.vy += (dy / d) * kick;
+        this.bellFlash[i] = 0.22;
+        this.bellsRung++;
+        this.ballBells++;
+        this.add(100);
+        this.events.push({ kind: "bell", i, x: bell.x, y: bell.y });
+        if (this.bellsRung % 12 === 0) {
+          this.add(1200);
+          this.say(`The hour strikes: ${this.bellsRung} tolls`);
+          this.events.push({ kind: "hour" });
+        }
+      }
+    });
+    DROPS.forEach((d, i) => {
+      if (this.drops[i]) return;
+      const s: Seg = { a: { x: d.x, y: d.y - d.h / 2 }, b: { x: d.x, y: d.y + d.h / 2 }, e: 0.3 };
+      if (this.collideSeg(b, s, 0) > 60) {
+        this.drops[i] = true;
+        this.add(500);
+        this.events.push({ kind: "drop", i });
+        if (this.drops.every(Boolean)) {
+          this.add(3000);
+          this.jackpotLit = true;
+          this.dropResetT = 1.5;
+          this.say("Chapel lit: shoot the saucer for Midnight Toll");
+          this.events.push({ kind: "bank" });
+        }
+      }
+    });
+    this.flippers.forEach((f) => this.collideFlipper(b, f));
+
+    // Top lanes: score when the ball crosses the line moving down.
+    if (py < LANES[0].y && b.y >= LANES[0].y) {
+      LANES.forEach((lane, i) => {
+        if (Math.abs(b.x - lane.x) < 24) {
+          this.add(50);
+          if (!this.lanes[i]) {
+            this.lanes[i] = true;
+            this.events.push({ kind: "lane", i });
+          }
+          if (this.lanes.every(Boolean)) {
+            this.lanes = [false, false, false, false];
+            this.mult = Math.min(5, this.mult + 1);
+            this.say(`T O L L: bonus ×${this.mult}`);
+            this.events.push({ kind: "lanesDone" });
+          }
+        }
+      });
+    }
+
+    // The chapel saucer.
+    if (b.saucerCooldown <= 0 && Math.hypot(b.x - SAUCER.x, b.y - SAUCER.y) < SAUCER.r) {
+      b.held = 1.1;
+      this.saucerFlash = 1.1;
+      if (this.jackpotLit) {
+        this.jackpotLit = false;
+        this.add(5000 + this.ballBells * 100);
+        this.say("Midnight Toll! Two balls");
+        this.events.push({ kind: "saucer", jackpot: true });
+        this.events.push({ kind: "multiball" });
+        const extra = this.newLaneBall();
+        this.balls.push(extra);
+        this.launch(extra, 0.75);
+        this.ballSave = Math.max(this.ballSave, 8);
+      } else {
+        this.add(750);
+        this.say("Chapel: 750");
+        this.events.push({ kind: "saucer", jackpot: false });
+      }
+    }
+  }
+
+  /** Push a ball out of a segment and bounce it. Returns the speed it hit with, or 0. */
+  private collideSeg(b: Ball, s: Seg, _: number): number {
+    const c = closestOnSeg(s.a, s.b, b.x, b.y);
+    let dx = b.x - c.x;
+    let dy = b.y - c.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= BALL_R * BALL_R) return 0;
+    const d = Math.sqrt(d2) || 0.0001;
+    let nx = dx / d;
+    let ny = dy / d;
+    if (s.oneWay) {
+      const side = (b.x - s.a.x) * s.oneWay.x + (b.y - s.a.y) * s.oneWay.y;
+      if (side < 0) return 0;
+      nx = s.oneWay.x;
+      ny = s.oneWay.y;
+      dx = nx * d;
+      dy = ny * d;
+    }
+    const push = BALL_R - d;
+    b.x += nx * push;
+    b.y += ny * push;
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn >= 0) return 0;
+    b.vx -= (1 + s.e) * vn * nx;
+    b.vy -= (1 + s.e) * vn * ny;
+    if (-vn > 500) this.events.push({ kind: "thud", strength: Math.min(1, -vn / 1600) });
+    return -vn;
+  }
+
+  private collideCircle(b: Ball, cx: number, cy: number, r: number, e: number): number {
+    const dx = b.x - cx;
+    const dy = b.y - cy;
+    const min = r + BALL_R;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= min * min) return 0;
+    const d = Math.sqrt(d2) || 0.0001;
+    const nx = dx / d;
+    const ny = dy / d;
+    b.x = cx + nx * min;
+    b.y = cy + ny * min;
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn >= 0) return 0.001;
+    b.vx -= (1 + e) * vn * nx;
+    b.vy -= (1 + e) * vn * ny;
+    return -vn;
+  }
+
+  private collideFlipper(b: Ball, f: Flipper) {
+    const tip = flipperTip(f);
+    const c = closestOnSeg(f, tip, b.x, b.y);
+    const t = Math.hypot(c.x - f.x, c.y - f.y) / FLIPPER_LEN;
+    const fr = 11 - 5 * t;
+    const dx = b.x - c.x;
+    const dy = b.y - c.y;
+    const min = BALL_R + fr;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= min * min) return;
+    const d = Math.sqrt(d2) || 0.0001;
+    const nx = dx / d;
+    const ny = dy / d;
+    b.x = c.x + nx * min;
+    b.y = c.y + ny * min;
+    // The flipper's surface moves: its speed at the contact point is ω × r.
+    const w = f.side === 1 ? f.omega : -f.omega;
+    const rx = c.x - f.x;
+    const ry = c.y - f.y;
+    const sx = -w * ry;
+    const sy = w * rx;
+    const rvx = b.vx - sx;
+    const rvy = b.vy - sy;
+    const vn = rvx * nx + rvy * ny;
+    if (vn >= 0) return;
+    const e = 0.3;
+    b.vx -= (1 + e) * vn * nx;
+    b.vy -= (1 + e) * vn * ny;
+  }
+
+  /** Two balls in play bounce off each other like equal weights. */
+  private ballPairs() {
+    if (this.balls.length < 2) return;
+    for (let i = 0; i < this.balls.length; i++) {
+      for (let j = i + 1; j < this.balls.length; j++) {
+        const a = this.balls[i];
+        const c = this.balls[j];
+        if (a.onPlunger || c.onPlunger || a.held > 0 || c.held > 0) continue;
+        const dx = c.x - a.x;
+        const dy = c.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d === 0 || d >= BALL_R * 2) continue;
+        const nx = dx / d;
+        const ny = dy / d;
+        const overlap = (BALL_R * 2 - d) / 2;
+        a.x -= nx * overlap;
+        a.y -= ny * overlap;
+        c.x += nx * overlap;
+        c.y += ny * overlap;
+        const rel = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny;
+        if (rel >= 0) continue;
+        const imp = -rel * 0.95;
+        a.vx -= imp * nx;
+        a.vy -= imp * ny;
+        c.vx += imp * nx;
+        c.vy += imp * ny;
+      }
+    }
+  }
+
+  private checkDrains() {
+    const before = this.balls.length;
+    this.balls = this.balls.filter((b) => b.y < 1030);
+    if (this.balls.length === before) return;
+    if (this.balls.length > 0) {
+      // Multiball ends; play carries on with the ball that's left.
+      if (this.ballSave > 0) {
+        const back = this.newLaneBall();
+        this.balls.push(back);
+        this.launch(back, 0.7);
+        this.say("Ball saved");
+        this.events.push({ kind: "save" });
+      }
+      return;
+    }
+    if (this.ballSave > 0) {
+      this.balls = [this.newLaneBall()];
+      this.say("Ball saved. Launch again", 2.2);
+      this.events.push({ kind: "save" });
+      return;
+    }
+    const bonus = this.ballBells * 25 * this.mult;
+    this.score += bonus;
+    this.events.push({ kind: "drain" });
+    if (this.ballNo >= BALLS_PER_GAME) {
+      this.phase = "over";
+      this.pulling = false;
+      this.plunge = 0;
+      this.events.push({ kind: "gameOver" });
+      return;
+    }
+    this.ballNo++;
+    const tolls = this.ballBells;
+    this.resetForBall();
+    this.say(`Bonus ${bonus.toLocaleString()} for ${tolls} tolls. Ball ${this.ballNo}`, 2.6);
+  }
+}
+
+export function flipperTip(f: Flipper): Vec {
+  return { x: f.x + f.side * Math.cos(f.angle) * FLIPPER_LEN, y: f.y + Math.sin(f.angle) * FLIPPER_LEN };
+}
+
+function closestOnSeg(a: Vec, b: Vec, px: number, py: number): Vec {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((px - a.x) * abx + (py - a.y) * aby) / (abx * abx + aby * aby)));
+  return { x: a.x + abx * t, y: a.y + aby * t };
+}
+
+function segNormalToward(s: Seg, p: Vec): Vec {
+  const dx = s.b.x - s.a.x;
+  const dy = s.b.y - s.a.y;
+  const len = Math.hypot(dx, dy);
+  let nx = -dy / len;
+  let ny = dx / len;
+  if ((p.x - s.a.x) * nx + (p.y - s.a.y) * ny < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  return { x: nx, y: ny };
+}
