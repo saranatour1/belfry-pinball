@@ -1,4 +1,4 @@
-import { ARCH, DOCK, H, MID, RAMP_FLOOR, RING, SPINNER, TOP_LANES, W, drops, lamps, rollovers } from "./table.ts";
+import { ARCH, DOCK, FLIPPERS, H, MID, RAMP_FLOOR, RING, SPINNER, TOP_LANES, W, bumpers, drops, lamps, rollovers, slings } from "./table.ts";
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -132,6 +132,59 @@ export function paintField(ctx: CanvasRenderingContext2D, scale: number) {
   ctx.fillText("RANK", 0, 34);
   ctx.restore();
 
+  // Halos under the bumpers and a burst of rays between the flippers.
+  for (const b of bumpers) {
+    cloud(b.x, b.y, 60, "#ffffff", 0.22);
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r + 10, 0, 7);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.save();
+  ctx.translate(MID, 1010);
+  for (let i = -5; i <= 5; i++) {
+    const a = -Math.PI / 2 + i * 0.2;
+    ctx.fillStyle = i % 2 ? "rgba(79,240,200,0.5)" : "rgba(182,140,255,0.55)";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a - 0.07) * 170, Math.sin(a - 0.07) * 170);
+    ctx.lineTo(Math.cos(a + 0.07) * 170, Math.sin(a + 0.07) * 170);
+    ctx.fill();
+  }
+  ctx.restore();
+  // Lightning under the slingshots and arrows off the flippers.
+  for (const s of slings) {
+    ctx.fillStyle = "rgba(255,61,110,0.35)";
+    ctx.beginPath();
+    ctx.moveTo(s.a[0], s.a[1]);
+    ctx.lineTo(s.b[0], s.b[1]);
+    ctx.lineTo(s.c[0], s.c[1]);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,220,120,0.8)";
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 3; k++) {
+      const t = 0.25 + k * 0.25;
+      const x = s.a[0] + (s.b[0] - s.a[0]) * t + s.nx * 14;
+      const y = s.a[1] + (s.b[1] - s.a[1]) * t + s.ny * 14;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + s.nx * 16, y + s.ny * 16);
+      ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 1.5;
+  for (const f of FLIPPERS) {
+    const dir = f.dir < 0 ? 1 : -1;
+    // Inlane and outlane edges.
+    const x = f.dir < 0 ? 61 : 2 * MID - 61;
+    ctx.strokeRect(Math.min(x, x - dir * 37), 770, 37, 86);
+    ctx.strokeRect(Math.min(x, x + dir * 40), 746, 40, 84);
+  }
+
   // Shot markings.
   const label = (text: string, x: number, y: number, rot: number, color: string, size = 12) => {
     ctx.save();
@@ -219,5 +272,63 @@ export function paintField(ctx: CanvasRenderingContext2D, scale: number) {
   edge.addColorStop(1, "rgba(0,0,0,0.5)");
   ctx.fillStyle = edge;
   ctx.fillRect(0, 0, W, H + 20);
+  ctx.restore();
+}
+
+/** The printed plastics that sit on top of the blocks and corners. Drawn in table coordinates. */
+export function paintPlastics(ctx: CanvasRenderingContext2D, scale: number) {
+  ctx.save();
+  ctx.scale(scale, scale);
+  const half = (x0: number, x1: number, c0: string, c1: string, stripe: string) => {
+    const g = ctx.createLinearGradient(0, 0, 0, 520);
+    g.addColorStop(0, c0);
+    g.addColorStop(1, c1);
+    ctx.fillStyle = g;
+    ctx.fillRect(x0, 0, x1 - x0, H + 20);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, 0, x1 - x0, H + 20);
+    ctx.clip();
+    ctx.strokeStyle = stripe;
+    ctx.lineWidth = 9;
+    for (let k = -600; k < 1200; k += 30) {
+      ctx.beginPath();
+      ctx.moveTo(x0, k);
+      ctx.lineTo(x1, k + (x1 - x0) * 0.8);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  half(0, ARCH.cx, "#3a1f9a", "#6a3cff", "rgba(255,95,168,0.55)");
+  half(ARCH.cx, W, "#8a3a08", "#ffb43a", "rgba(255,240,170,0.5)");
+  // Stars and a moon on the corner plates, lettering on the blocks.
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  ctx.fillStyle = "#fff";
+  for (let i = 0; i < 160; i++) {
+    ctx.globalAlpha = 0.5 + rnd() * 0.5;
+    ctx.beginPath();
+    ctx.arc(rnd() * W, rnd() * 520, rnd() * 1.6 + 0.4, 0, 7);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const word = (text: string, x: number, y: number, rot: number, size: number) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((rot * Math.PI) / 180);
+    ctx.font = `900 italic ${size}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(10,6,30,0.9)";
+    ctx.strokeText(text, 0, 0);
+    ctx.fillStyle = "#fff6c8";
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  };
+  word("ORBIT", 104, 250, -68, 24);
+  word("COMET RUN", 110, 400, -90, 13);
+  word("DOCK", 428, 250, 80, 24);
+  word("TARGETS", 418, 400, 76, 12);
   ctx.restore();
 }

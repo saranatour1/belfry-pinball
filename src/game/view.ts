@@ -6,7 +6,7 @@ import {
   ARCH, BALL_R, DOCK, FLIPPERS, H, KICKBACKS, MID, PLUNGER, RAMP, DOCK_WIRE, RAMP_FLOOR, RING, SPINNER, TOP_LANES, W,
   arcs, blocks, bumpers, drops, gates, lamps, posts, rampLift, rollovers, slings, targets, walls,
 } from "./table.ts";
-import { paintField } from "./art.ts";
+import { paintField, paintPlastics } from "./art.ts";
 
 /** Table (x, y, height) to scene coordinates: the table lies flat and y runs towards the camera. */
 const P = (x: number, y: number, z = 0) => new THREE.Vector3(x - W / 2, z, y - H / 2);
@@ -110,17 +110,37 @@ export class TableView {
     fieldGeo.translate(0, 0, 10);
     add(fieldGeo, new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.42, metalness: 0, clearcoat: 0.9, clearcoatRoughness: 0.18 }), false);
 
-    // Cabinet: a dark wooden box with a steel lip, and plates filling the corners outside the arch.
-    const wood = new THREE.MeshStandardMaterial({ color: 0x241a3a, roughness: 0.6, metalness: 0.1 });
-    const lip = new THREE.MeshStandardMaterial({ color: 0x8f96b8, roughness: 0.3, metalness: 0.9 });
+    // Cabinet: a thin dark frame, so the table itself fills the view.
+    const wood = new THREE.MeshStandardMaterial({ color: 0x0c0a18, roughness: 0.6, metalness: 0.3 });
     const cab: THREE.BufferGeometry[] = [];
-    const m = 26;
-    cab.push(box(-m / 2, -m, -m / 2, H + 20, m / 2, 62, -8), box(W + m / 2, -m, W + m / 2, H + 20, m / 2, 62, -8));
-    cab.push(box(-m, -m / 2, W + m, -m / 2, m / 2, 62, -8), box(-m, H + 20 + m / 2, W + m, H + 20 + m / 2, m / 2, 46, -8));
+    const m = 8;
+    cab.push(box(-m / 2, -m, -m / 2, H + 20, m / 2, 40, -4), box(W + m / 2, -m, W + m / 2, H + 20, m / 2, 40, -4));
+    cab.push(box(-m, -m / 2, W + m, -m / 2, m / 2, 40, -4), box(-m, H + 20 + m / 2, W + m, H + 20 + m / 2, m / 2, 26, -4));
     add(mergeGeometries(cab)!, wood);
-    const trims: THREE.BufferGeometry[] = [];
-    trims.push(box(-m / 2, -m, -m / 2, H + 20, m / 2 + 1, 3, 54), box(W + m / 2, -m, W + m / 2, H + 20, m / 2 + 1, 3, 54), box(-m, -m / 2, W + m, -m / 2, m / 2 + 1, 3, 54));
-    add(mergeGeometries(trims)!, lip);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1c1540, roughness: 0.55, metalness: 0.2 });
+    // Printed plastics: one painted sheet, cut to each outline.
+    const sheet = document.createElement("canvas");
+    sheet.width = W * 2;
+    sheet.height = (H + 20) * 2;
+    paintPlastics(sheet.getContext("2d")!, 2);
+    const sheetTex = new THREE.CanvasTexture(sheet);
+    sheetTex.colorSpace = THREE.SRGBColorSpace;
+    sheetTex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const printed = new THREE.MeshPhysicalMaterial({ map: sheetTex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.15 });
+    const print = (pts: [number, number][], z: number) => {
+      const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, -y))));
+      const pos = g.attributes.position;
+      const uv = g.attributes.uv;
+      for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / W, 1 + pos.getY(i) / (H + 20));
+      g.rotateX(-Math.PI / 2);
+      g.translate(-W / 2, z, -H / 2);
+      return g;
+    };
+    const prints: THREE.BufferGeometry[] = [];
+    blocks.forEach((b) => {
+      add(slab(b, 27), bodyMat);
+      prints.push(print(b, 27.4));
+    });
     // Corner plates: the square corners outside the round top.
     const corner = (sx: number) => {
       const pts: [number, number][] = [[sx > 0 ? W : 0, 0]];
@@ -129,9 +149,12 @@ export class TableView {
         pts.push([ARCH.cx + (ARCH.outer + 3) * Math.cos(a), ARCH.cy + (ARCH.outer + 3) * Math.sin(a)]);
       }
       if (sx < 0) pts.reverse();
+      prints.push(print(pts, 34.4));
       return slab(pts, 34);
     };
     add(mergeGeometries([corner(-1), corner(1)])!, new THREE.MeshStandardMaterial({ color: 0x15102a, roughness: 0.5, metalness: 0.3 }));
+
+    add(mergeGeometries(prints)!, printed, false);
 
     // Walls, grouped by what they are made of.
     const groups: Record<string, THREE.BufferGeometry[]> = { rail: [], guide: [], block: [] };
@@ -152,13 +175,6 @@ export class TableView {
     add(mergeGeometries(groups.guide)!, steel());
     add(mergeGeometries(groups.block)!, new THREE.MeshStandardMaterial({ color: 0xd8dcf0, metalness: 0.85, roughness: 0.3 }));
 
-    // The two blocks get a body and a coloured plastic on top.
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1c1540, roughness: 0.55, metalness: 0.2 });
-    const tints = [0x4a2aa8, 0xb8640f];
-    blocks.forEach((b, i) => {
-      add(slab(b, 24), bodyMat);
-      add(slab(b, 3, 25), new THREE.MeshPhysicalMaterial({ color: tints[i], roughness: 0.25, metalness: 0, transmission: 0, clearcoat: 1, emissive: tints[i], emissiveIntensity: 0.12 }));
-    });
     // Roof behind the drop targets.
     add(slab([[255, 428], [300, 410], [345, 428]], 3, 21), new THREE.MeshPhysicalMaterial({ color: 0xff4f9a, roughness: 0.25, clearcoat: 1, emissive: 0xff4f9a, emissiveIntensity: 0.2 }));
     // The bumps on the side walls and the apron corners.
@@ -377,7 +393,7 @@ export class TableView {
     const tilt = (61 * Math.PI) / 180;
     const target = new THREE.Vector3(0, 0, 18);
     const dir = new THREE.Vector3(0, Math.sin(tilt), Math.cos(tilt));
-    const corners = [[-30, -30], [W + 30, -30], [-30, H + 46], [W + 30, H + 46]].flatMap(([x, y]) => [P(x, y, 0), P(x, y, 56)]);
+    const corners = [[-10, -10], [W + 10, -10], [-10, H + 30], [W + 10, H + 30]].flatMap(([x, y]) => [P(x, y, 0), P(x, y, 38)]);
     let lo = 600, hi = 5000;
     for (let i = 0; i < 24; i++) {
       const d = (lo + hi) / 2;

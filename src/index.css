@@ -71,7 +71,7 @@ button { font: inherit; }
   width: calc(var(--h) * 0.75);
   flex: none;
   overflow: hidden;
-  background: radial-gradient(80% 60% at 50% 30%, #1b1446, #07061a);
+  background: #000;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;

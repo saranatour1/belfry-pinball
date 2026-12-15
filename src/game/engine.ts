@@ -1092,6 +1092,12 @@ export class Engine {
     L.ramp = waiting || wants("ramp", 1) || this.multiball ? blink(4) : this.comboT > 0 ? 1 : 0.1;
     L.orbit = wants("orbit", 2) || wants("spin", 0) ? blink(4) : 0.1;
     L.dock = waiting || wants("dock", 4) || this.extraLit || this.multiLit ? blink(4, 0.5) : 0.1;
+    for (let i = 0; i < 3; i++) {
+      const chase = Math.floor(t * 8) % 3 === i ? 1 : 0.25;
+      L[`orb${i}`] = L.orbit > 0.1 || Math.abs(this.spinner.w) > 1 ? chase : 0.1;
+      L[`dk${i}`] = L.dock > 0.1 || this.balls.some((b) => b.mode === "dock") ? chase : 0.1;
+      L[`rc${i}`] = this.comboT > 0 && this.combo >= i ? 1 : L.ramp > 0.1 && L.ramp < 1 ? chase : 0.1;
+    }
     L.extra = this.extraLit ? blink(3) : this.extraBalls > 0 ? 1 : 0.1;
     L.multi = this.multiLit ? blink(3, 0.5) : this.multiball ? 1 : 0.1;
     L.kickL = this.kickLit[0] ? 1 : 0.1;

@@ -240,6 +240,9 @@ export const lamps: Lamp[] = [
   { id: "ramp", x: 184, y: 500, shape: "arrow", color: "#58c8ff", rot: -16, size: 15 },
   { id: "orbit", x: 60, y: 548, shape: "arrow", color: "#b68cff", rot: -6, size: 15 },
   { id: "dock", x: 452, y: 536, shape: "arrow", color: "#ffb43a", rot: 10, size: 15 },
+  ...[0, 1, 2].map((i) => ({ id: `orb${i}`, x: SPINNER.x, y: 360 - i * 34, shape: "dot" as const, color: "#b68cff", size: 6 })),
+  ...[0, 1, 2].map((i) => ({ id: `dk${i}`, x: DOCK.x, y: 440 - i * 34, shape: "dot" as const, color: "#ffb43a", size: 6 })),
+  ...[0, 1, 2].map((i) => ({ id: `rc${i}`, x: 180 - i * 4, y: 478 - i * 13, shape: "dot" as const, color: "#58c8ff", size: 5 })),
   { id: "extra", x: 432, y: 600, shape: "dot", color: "#ff5a4a", size: 8 },
   { id: "multi", x: 444, y: 630, shape: "dot", color: "#58ff7a", size: 8 },
   ...targets.map((t) => ({
