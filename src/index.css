@@ -191,11 +191,11 @@ kbd {
 }
 .bb-menu { display: flex; gap: 0.3rem; flex-wrap: wrap; }
 .bb-btn {
-  font: inherit; font-size: 0.78rem; font-weight: 600;
+  font: inherit; font-size: 0.74rem; font-weight: 600;
   color: #111; background: #c0c0c0;
   border: 2px solid; border-color: #fff #505050 #505050 #fff;
   box-shadow: inset -1px -1px 0 #808080;
-  padding: 0.15rem 0.6rem; cursor: pointer;
+  padding: 0.12rem 0.45rem; cursor: pointer;
 }
 .bb-btn:active, .bb-btn[aria-pressed="true"] { border-color: #505050 #fff #fff #505050; box-shadow: inset 1px 1px 0 #808080; }
 .bb-btn:focus-visible { outline: 2px dotted #000; outline-offset: -5px; }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { GAME_TITLE } from "../title";
 import { BALLS_PER_GAME, Engine, MISSION_TIERS, RANKS } from "./engine";
 import { createLoop } from "./loop";
 import { Renderer } from "./render";
@@ -74,6 +75,7 @@ export function GameView({
     score: 0, ball: 1, phase: "ready", bells: 0, waiting: true, message: "Press Start", mission: "", rank: 0, tier: 0, selected: -1, active: -1, done: [0, 0, 0], chapel: 0, extra: 0, tilted: false,
   });
   const [muted, setMuted] = useState(false);
+  const [music, setMusic] = useState(true);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -82,8 +84,14 @@ export function GameView({
     if (rendererRef.current) rendererRef.current.reducedMotion = reduce;
   }, [reduce]);
   useEffect(() => {
-    soundRef.current.enabled = !muted;
+    soundRef.current.setEnabled(!muted);
   }, [muted]);
+  useEffect(() => {
+    soundRef.current.setMusic(music);
+  }, [music]);
+  useEffect(() => {
+    soundRef.current.pauseMusic(paused);
+  }, [paused]);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -111,6 +119,18 @@ export function GameView({
         const dt = Math.min(0.05, (now - lastDraw) / 1000);
         lastDraw = now;
         renderer.draw(engine, pausedRef.current ? 0 : dt);
+        // The rolling sound follows the fastest ball, and turns metallic on the wire ramp.
+        let fastest = 0;
+        let onWire = false;
+        for (const b of engine.balls) {
+          if (b.onPlunger || b.held > 0 || b.loading > 0) continue;
+          const v = b.ramp ? Math.abs(b.ramp.v) : Math.hypot(b.vx, b.vy);
+          if (v > fastest) {
+            fastest = v;
+            onWire = !!b.ramp && b.z > 40;
+          }
+        }
+        sound.roll(fastest, onWire, engine.phase === "play" && !pausedRef.current);
         const next: Hud = {
           score: engine.score,
           ball: engine.ballNo,
@@ -241,8 +261,8 @@ export function GameView({
         />
         {hud.phase === "ready" && (
           <div className="sheet">
-            <h2>Belfry Pinball</h2>
-            <p>Ring the bells, light the candles, and shoot the chapel to take on the tasks of the belfry.</p>
+            <h2>{GAME_TITLE}</h2>
+            <p>Pick a mission at the drop targets, accept it at the saucer, and climb the ranks.</p>
             <button type="button" className="btn" onClick={start} autoFocus>
               Start game
             </button>
@@ -252,7 +272,7 @@ export function GameView({
           <div className="sheet" role="dialog" aria-labelledby="over-title">
             <h2 id="over-title">Last ball</h2>
             <p className="sheet-score">
-              <strong>{fmt.format(hud.score)}</strong> points, {fmt.format(hud.bells)} tolls
+              <strong>{fmt.format(hud.score)}</strong> points, {fmt.format(hud.bells)} bumper hits
             </p>
             <p className="muted">Rank reached: {RANKS[hud.rank]}</p>
             {afterGame}
@@ -276,6 +296,9 @@ export function GameView({
         <div className="bb-menu">
           <button type="button" className="bb-btn" aria-pressed={!muted} onClick={() => setMuted((m) => !m)}>
             Sound
+          </button>
+          <button type="button" className="bb-btn" aria-pressed={music} onClick={() => setMusic((m) => !m)}>
+            Music
           </button>
           {playing && (
             <>
@@ -329,7 +352,7 @@ export function GameView({
             ))}
           </ol>
           <p className="bb-meta">
-            Chapel level {hud.chapel} of 4{hud.extra > 0 && <> · Extra ball ×{hud.extra}</>}
+            Saucer level {hud.chapel} of 4{hud.extra > 0 && <> · Extra ball ×{hud.extra}</>}
           </p>
         </div>
       </section>

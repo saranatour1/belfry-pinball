@@ -127,10 +127,10 @@ export class Renderer {
     ctx.font = "700 26px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
     ctx.textAlign = "center";
     ctx.letterSpacing = "8px";
-    ctx.fillText("BELFRY", 279, 742);
+    ctx.fillText("PINBALL", 279, 742);
     ctx.letterSpacing = "0px";
     ctx.font = "600 12px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-    ctx.fillText("RING THE BELLS  ·  LIGHT THE CHAPEL", 275, 764);
+    ctx.fillText("PICK A MISSION  ·  SHOOT THE SAUCER", 275, 764);
     ctx.globalAlpha = 1;
 
     // Shooter lane floor.
@@ -287,7 +287,7 @@ export class Renderer {
       ctx.fillStyle = C.bronzeHi;
       ctx.font = "700 11px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(g.jackpotLit ? "MIDNIGHT" : "CHAPEL", SAUCER.x, SAUCER.y - 40);
+      ctx.fillText(g.jackpotLit ? "MULTIBALL" : "SAUCER", SAUCER.x, SAUCER.y - 40);
     }
     // Ball save lamp above the drain.
     if (g.ballSave > 0 && !g.ballWaiting) {

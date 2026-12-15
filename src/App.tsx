@@ -5,6 +5,7 @@ import { useSignInWithUsernamePasskey } from "@convex-dev/auth/methods/username-
 import { isRateLimitError } from "@convex-dev/rate-limiter";
 import { api } from "../convex/_generated/api";
 import { GameView } from "./game/Game";
+import { GAME_TITLE } from "./title";
 
 const GUEST_KEY = "belfry-guest";
 const fmt = new Intl.NumberFormat();
@@ -96,8 +97,8 @@ export default function App() {
         <header className="brand">
           <BellMark />
           <div>
-            <h1>Belfry Pinball</h1>
-            <p className="muted">Three balls, three bells, one chapel at midnight.</p>
+            <h1>{GAME_TITLE}</h1>
+            <p className="muted">Working title. Three balls, one high score board.</p>
           </div>
         </header>
         <HowTo />
@@ -111,8 +112,8 @@ export default function App() {
 function BellMark() {
   return (
     <svg className="bell-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M13 6 Q16 3 19 6 Q24 9 24 18 Q24 22 28 24 L4 24 Q8 22 8 18 Q8 9 13 6Z" fill="#d7a64a" />
-      <circle cx="16" cy="27" r="2.6" fill="#7a5420" />
+      <circle cx="16" cy="16" r="12" fill="#b8bfd0" />
+      <circle cx="12" cy="12" r="4" fill="#ffffff" opacity="0.85" />
     </svg>
   );
 }
@@ -141,31 +142,34 @@ function HowTo() {
       </dl>
       <ol className="rules">
         <li>
+          <strong>Each ball.</strong> It rolls out of the trough into the plunger lane. Pull back and let go to launch it. When it drains, the bonus counts up and the next ball is served.
+        </li>
+        <li>
           <strong>Skill shot.</strong> While the ball waits, one top-lane lamp hops along. Launch so the ball drops through that lane for 25,000.
         </li>
         <li>
-          <strong>Pick a mission.</strong> Each of the three gargoyle targets in the middle picks one of the three missions on offer. Shoot the chapel saucer on the right to accept it.
+          <strong>Pick a mission.</strong> Each of the three drop targets in the middle picks one of the three missions on offer. Shoot the saucer on the right to accept it.
         </li>
         <li>
-          <strong>Beat the candle.</strong> A mission has a time limit, shown in the mission box. Light all four top lanes to add 15 seconds. When it runs out, the mission fails and you can pick again.
+          <strong>Beat the clock.</strong> A mission has a time limit, shown in the mission box. Light all four top lanes to add 15 seconds. When it runs out, the mission fails and you can pick again.
         </li>
         <li>
-          <strong>Climb the ranks.</strong> Every finished mission is a promotion, from Novice to Keeper of the Belfry. Every third rank opens harder missions, and every second one lights an extra ball at the chapel.
+          <strong>Climb the ranks.</strong> Every finished mission is a promotion, from Rookie to Legend. Every third rank opens harder missions, and every second one lights an extra ball at the saucer.
         </li>
         <li>
-          <strong>Chapel levels.</strong> Each chapel shot within 15 seconds of the last climbs a level: 5,000, 10,000, 25,000, then 50,000 and an extra ball.
+          <strong>Saucer levels.</strong> Each saucer shot within 15 seconds of the last climbs a level: 5,000, 10,000, 25,000, then 50,000 and an extra ball.
         </li>
         <li>
           <strong>Top lanes.</strong> Loop the ball over the top to reach the T O L L lanes. Lighting all four raises the end-of-ball bonus, up to 5×. The flippers move the lit lanes.
         </li>
         <li>
-          <strong>The Stair.</strong> Shoot the purple ramp on the left from the right flipper. The ball climbs the wire track over the table and drops back into the right inlane for 2,000. Too soft and it rolls back out.
+          <strong>The ramp.</strong> Shoot the purple ramp on the left from the right flipper. The ball climbs the wire track over the table and drops back into the right inlane for 2,000. Too soft and it rolls back out.
         </li>
         <li>
           <strong>Left orbit.</strong> The lane along the left wall loops the ball over the top lanes and back down to the left flipper.
         </li>
         <li>
-          <strong>Midnight Toll.</strong> Drop all three gargoyles to light the chapel for a jackpot and a second ball.
+          <strong>Multiball.</strong> Drop all three targets to light the saucer for a jackpot and a second ball.
         </li>
         <li>
           <strong>Safety.</strong> Each ball gets one ball save: for 7 seconds after its first launch, a drained ball comes back. The slingshots above the flippers fire the ball back up hard.
@@ -303,7 +307,7 @@ function Board({ guestKey }: { guestKey: string | undefined }) {
           <p className="muted small myrank-next">
             {mine.next
               ? `${fmt.format(mine.next.gap)} more points to pass ${mine.next.username}.`
-              : "You hold the top of the tower."}
+              : "You hold the top score."}
           </p>
         </div>
       ) : (
@@ -312,7 +316,7 @@ function Board({ guestKey }: { guestKey: string | undefined }) {
       {top === undefined ? (
         <p className="muted">Loading...</p>
       ) : top.rows.length === 0 ? (
-        <p className="muted">No scores yet. Ring the first bell.</p>
+        <p className="muted">No scores yet. Be the first.</p>
       ) : (
         <table className="board">
           <caption className="visually-hidden">Top players by best game</caption>
@@ -320,7 +324,7 @@ function Board({ guestKey }: { guestKey: string | undefined }) {
             <tr>
               <th scope="col">#</th>
               <th scope="col">Player</th>
-              <th scope="col">Tolls</th>
+              <th scope="col">Bumpers</th>
               <th scope="col">Score</th>
             </tr>
           </thead>

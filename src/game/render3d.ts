@@ -82,6 +82,8 @@ export class Renderer3D {
   private extraLamp!: Lamp;
   private chapelGlow!: Lamp;
   private dropFaces: THREE.MeshPhongMaterial[] = [];
+  private allLamps: Lamp[] = [];
+  private tmp = new THREE.Vector3();
   private slingFaces: { mesh: THREE.Object3D; rest: THREE.Vector3; out: THREE.Vector3 }[] = [];
   private chapelLevelLamps: Lamp[] = [];
   private plunger!: THREE.Group;
@@ -213,19 +215,6 @@ export class Renderer3D {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    // Big painted bell tower behind the bells.
-    ctx.fillStyle = "#2a1660";
-    ctx.strokeStyle = "#ff9f2a";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(225, 480);
-    ctx.lineTo(225, 270);
-    ctx.lineTo(275, 215);
-    ctx.lineTo(325, 270);
-    ctx.lineTo(325, 480);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
     // The left orbit lane, painted where the ball really runs.
     this.paintRamp(ctx, [[62, 640], [60, 520], [62, 400], [80, 300], [120, 220]], 30);
     // An apron in front of the ramp mouth.
@@ -287,12 +276,12 @@ export class Renderer3D {
     ctx.font = `900 italic 40px ${FONT}`;
     ctx.lineWidth = 6;
     ctx.strokeStyle = "#2a0a4a";
-    ctx.strokeText("Belfry", 278, 772);
+    ctx.strokeText("PINBALL", 278, 772);
     const logo = ctx.createLinearGradient(0, 740, 0, 775);
     logo.addColorStop(0, "#fff2b0");
     logo.addColorStop(1, "#ff9f1a");
     ctx.fillStyle = logo;
-    ctx.fillText("Belfry", 278, 772);
+    ctx.fillText("PINBALL", 278, 772);
     ctx.font = `800 13px ${FONT}`;
     LANES.forEach((l) => {
       ctx.fillStyle = "#ffe066";
@@ -303,12 +292,12 @@ export class Renderer3D {
     for (let m = 2; m <= 5; m++) ctx.fillText(`${m}×`, 215 + (m - 2) * 40, 814);
     ctx.fillText("RANK", 275, 856);
     ctx.fillText("EXTRA BALL", SAUCER.x - 32, 606);
-    ctx.fillText("SHOOT AGAIN", 275, 980);
+    ctx.fillText("SHOOT AGAIN", 275, 992);
     ctx.save();
     ctx.translate(545, 760);
     ctx.rotate(-Math.PI / 2);
     ctx.fillStyle = "#ffe066";
-    ctx.fillText("PULL THE ROPE", 0, 3);
+    ctx.fillText("PULL TO LAUNCH", 0, 3);
     ctx.restore();
     // Shooter lane.
     ctx.fillStyle = "#0a0a20";
@@ -399,14 +388,39 @@ export class Renderer3D {
     add(0.34, 0.04, len, wx(615), 0.47, 0.05, this.m.steel);
     add(TABLE_W * S + 0.6, 0.7, 0.3, 0, 0.3, wz(-15), this.m.wood);
     add(TABLE_W * S + 0.64, 0.04, 0.34, 0, 0.67, wz(-15), this.m.steel);
-    // Apron, which hides drained balls.
-    add(TABLE_W * S, 0.22, 0.5, 0, 0.11, wz(1020), this.m.wallDark);
-    add(TABLE_W * S, 0.03, 0.52, 0, 0.235, wz(1020), this.m.red);
+    this.buildApron();
+  }
+
+  /**
+   * The apron: solid plastic that fills the bottom corners, under the inlane guides and
+   * around the flippers, and hides the outlanes and the drain like a real cabinet.
+   */
+  private buildApron() {
+    const left: [number, number][] = [
+      [75, 832], [176, 889], [168, 925], [245, 975], [245, 1000], [305, 1000], [305, 1060], [30, 1060], [30, 905], [75, 905],
+    ];
+    const right = left.map(([x, y]) => [550 - x, y] as [number, number]).reverse();
+    const mat = new THREE.MeshPhongMaterial({ color: 0x1b1036, shininess: 40, specular: 0x444466 });
+    const trim = new THREE.MeshPhongMaterial({ color: 0xffd23a, shininess: 80 });
+    const edges = [left.slice(0, 5), left.slice(0, 5).map(([x, y]) => [550 - x, y] as [number, number])];
+    [left, right].forEach((poly, k) => {
+      const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(wx(x), -wz(y))));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.26, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.01, bevelSegments: 1 });
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      // A yellow edge along the top, facing the flippers.
+      const edge = edges[k].map(([x, y]) => new THREE.Vector3(wx(x), 0.27, wz(y)));
+      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, false, "catmullrom", 0), 60, 0.012, 6), trim));
+    });
   }
 
   /** Red lacquered rails with gold caps for every wall. */
   private buildWalls() {
-    const segs: Seg[] = [...WALLS, ...RAMP_ENTRANCE, GATE];
+    // The shooter lane wall stops above the apron, leaving the opening the trough serves balls through.
+    const shown = WALLS.map((w) => (w.a.x === 520 && w.b.x === 520 && w.a.y === 1040 ? { ...w, a: { x: 520, y: 930 } } : w));
+    const segs: Seg[] = [...shown, ...RAMP_ENTRANCE, GATE];
     const box = new THREE.BoxGeometry(1, 1, 1);
     const body = new THREE.InstancedMesh(box, this.m.rail, segs.length);
     const cap = new THREE.InstancedMesh(box, this.m.gold, segs.length);
@@ -527,40 +541,40 @@ export class Renderer3D {
     }
   }
 
-  /** Bells on red pop-bumper skirts, with white caps ringed in lamps. */
+  /** Pop bumpers: a red base, a white body with a lit ring, and a coloured dome cap. */
   private buildBells() {
-    const profile = [
-      [0.0, 0.46], [0.05, 0.46], [0.08, 0.43], [0.1, 0.36], [0.115, 0.26], [0.13, 0.17], [0.17, 0.09], [0.22, 0.05], [0.235, 0.03],
-      [0.225, 0.02], [0.18, 0.05], [0.12, 0.12], [0.0, 0.12],
-    ].map(([r, h]) => new THREE.Vector2(r, h));
-    const bellGeo = new THREE.LatheGeometry(profile, 40);
-    const skirt = new THREE.CylinderGeometry(0.28, 0.31, 0.12, 32);
-    const ring = new THREE.TorusGeometry(0.3, 0.03, 10, 40);
-    const capGeo = new THREE.CylinderGeometry(0.2, 0.26, 0.05, 32);
-    const crown = new THREE.TorusGeometry(0.035, 0.012, 8, 20);
+    const skirt = new THREE.CylinderGeometry(0.28, 0.31, 0.06, 32);
+    const ring = new THREE.TorusGeometry(0.29, 0.028, 10, 40);
+    const body = new THREE.CylinderGeometry(0.2, 0.22, 0.2, 32);
+    const band = new THREE.CylinderGeometry(0.205, 0.205, 0.05, 32);
+    const domeGeo = new THREE.SphereGeometry(0.24, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2.6);
+    const colors = ["#ff3a3a", "#3ab4ff", "#ffd23a"];
     BELLS.forEach((b, i) => {
       const base = new THREE.Mesh(skirt, this.m.red);
-      base.position.set(wx(b.x), 0.06, wz(b.y));
-      base.castShadow = base.receiveShadow = true;
+      base.position.set(wx(b.x), 0.03, wz(b.y));
+      base.receiveShadow = true;
       const lamp = this.lamp(ring, "#ffe14a");
       lamp.mesh.rotation.x = Math.PI / 2;
-      lamp.mesh.position.set(wx(b.x), 0.12, wz(b.y));
+      lamp.mesh.position.set(wx(b.x), 0.08, wz(b.y));
       this.bellRings.push(lamp);
-      const cap = this.lamp(capGeo, ["#ffffff", "#9cf0ff", "#ffffff"][i]);
-      cap.mat.color.set(0xb01828);
-      cap.mat.shininess = 40;
-      cap.mat.specular.set(0x553333);
-      cap.mesh.position.set(wx(b.x), 0.145, wz(b.y));
-      this.bellCaps.push(cap);
       const group = new THREE.Group();
-      group.position.set(wx(b.x), 0.16, wz(b.y));
-      const bell = new THREE.Mesh(bellGeo, this.m.bellBronze);
-      bell.castShadow = true;
-      group.add(bell);
-      const top = new THREE.Mesh(crown, this.m.gold);
-      top.position.y = 0.48;
-      group.add(top);
-      this.scene.add(base, lamp.mesh, cap.mesh, group);
+      group.position.set(wx(b.x), 0.06, wz(b.y));
+      const trunk = new THREE.Mesh(body, this.m.white);
+      trunk.position.y = 0.1;
+      trunk.castShadow = true;
+      const stripe = new THREE.Mesh(band, new THREE.MeshPhongMaterial({ color: colors[i], shininess: 60 }));
+      stripe.position.y = 0.12;
+      group.add(trunk, stripe);
+      const cap = this.lamp(domeGeo, colors[i]);
+      cap.mat.color.set(colors[i]).multiplyScalar(0.7);
+      cap.mat.transparent = true;
+      cap.mat.opacity = 0.92;
+      cap.mesh.position.y = 0.18;
+      cap.mesh.scale.y = 0.75;
+      cap.mesh.castShadow = true;
+      group.add(cap.mesh);
+      this.bellCaps.push(cap);
+      this.scene.add(base, lamp.mesh, group);
       this.bellGroups.push(group);
     });
   }
@@ -626,7 +640,7 @@ export class Renderer3D {
     }
   }
 
-  /** Gargoyle drop targets: yellow, with a grinning face. */
+  /** Drop targets: yellow, with a red target face. */
   private buildDrops() {
     const c = document.createElement("canvas");
     c.width = 64;
@@ -634,21 +648,21 @@ export class Renderer3D {
     const ctx = c.getContext("2d")!;
     ctx.fillStyle = "#ffd23a";
     ctx.fillRect(0, 0, 64, 96);
-    ctx.fillStyle = "#3a1a00";
+    // A simple target face: red ring on yellow, with a white edge stripe.
+    ctx.fillStyle = "#e0182c";
     ctx.beginPath();
-    ctx.moveTo(10, 26);
-    ctx.lineTo(22, 12);
-    ctx.lineTo(26, 30);
-    ctx.moveTo(54, 26);
-    ctx.lineTo(42, 12);
-    ctx.lineTo(38, 30);
+    ctx.arc(32, 48, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffd23a";
+    ctx.beginPath();
+    ctx.arc(32, 48, 13, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#e0182c";
-    ctx.fillRect(18, 36, 10, 8);
-    ctx.fillRect(36, 36, 10, 8);
-    ctx.fillStyle = "#3a1a00";
-    ctx.fillRect(16, 60, 32, 6);
-    for (let i = 0; i < 4; i++) ctx.fillRect(18 + i * 8, 66, 4, 6);
+    ctx.beginPath();
+    ctx.arc(32, 48, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 64, 6);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const geo = new THREE.BoxGeometry(0.38, 0.3, 0.07);
@@ -703,7 +717,9 @@ export class Renderer3D {
       shininess: 120,
       specular: 0xffffff,
     });
-    return { mesh: new THREE.Mesh(geo, mat), mat, base };
+    const l = { mesh: new THREE.Mesh(geo, mat), mat, base };
+    this.allLamps.push(l);
+    return l;
   }
 
   /** A domed insert set into the playfield, with a chrome bezel. */
@@ -928,10 +944,10 @@ export class Renderer3D {
 
     this.bellGroups.forEach((grp, i) => {
       const k = g.bellFlash[i] / 0.22;
-      grp.rotation.x = this.reducedMotion ? 0 : Math.sin(k * Math.PI * 3) * 0.3 * k;
-      grp.rotation.z = this.reducedMotion ? 0 : Math.cos(k * Math.PI * 3) * 0.15 * k;
-      this.set(this.bellRings[i], k > 0 ? 1 : 0.15);
-      this.set(this.bellCaps[i], k > 0 ? 0.7 : 0);
+      // The ring yanks down when the bumper fires.
+      grp.position.y = this.reducedMotion ? 0.06 : 0.06 - Math.sin(k * Math.PI) * 0.04;
+      this.set(this.bellRings[i], k > 0 ? 1 : 0.2);
+      this.set(this.bellCaps[i], k > 0 ? 1 : 0.25);
     });
     this.slingLamps.forEach((l, i) => this.set(l, g.slingFlash[i] > 0 ? 1 : 0));
     this.slingFaces.forEach((f, i) => {
@@ -983,6 +999,16 @@ export class Renderer3D {
     this.inlaneArrows.forEach((l) => this.set(l, saving && (g.ballSave > 2 || this.blink(6))));
     this.outlaneLamps.forEach((l) => this.set(l, saving));
     this.set(this.againLamp, g.extraBalls > 0 || saving);
+
+    // Attract mode: with no game running, waves of light sweep up the table.
+    if (!playing) {
+      for (const l of this.allLamps) {
+        const z = l.mesh.getWorldPosition(this.tmp).z;
+        const x = this.tmp.x;
+        const wave = this.reducedMotion ? 0.35 : Math.sin(this.time * 3.2 + z * 2.2) + 0.5 * Math.sin(this.time * 1.7 - x * 3);
+        this.set(l, wave > 0.9 ? 1 : wave > 0.4 ? 0.35 : 0.05);
+      }
+    }
 
     this.updateSparks(dt);
 

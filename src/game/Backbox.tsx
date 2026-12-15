@@ -1,3 +1,5 @@
+import { GAME_TITLE } from "../title";
+
 /** The scoreboard's art and dot-matrix readouts, drawn in SVG. */
 
 /** 5 by 7 dot-matrix glyphs, one string of five bits per row. */
@@ -36,7 +38,7 @@ export function DotDigits({ value, digits }: { value: string; digits: number }) 
 /** Title art: a bell tower against the moon, with the game's name. */
 export function BackboxArt() {
   return (
-    <svg className="bb-art" viewBox="0 0 320 170" role="img" aria-label="Belfry Pinball">
+    <svg className="bb-art" viewBox="0 0 320 170" role="img" aria-label={GAME_TITLE}>
       <defs>
         <linearGradient id="bb-sky" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#0b1033" />
@@ -47,6 +49,11 @@ export function BackboxArt() {
           <stop offset="0.55" stopColor="#e0a52e" />
           <stop offset="1" stopColor="#9a5a14" />
         </linearGradient>
+        <radialGradient id="bb-ball" cx="0.35" cy="0.3" r="0.75">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="0.45" stopColor="#b8bfd0" />
+          <stop offset="1" stopColor="#3a3f52" />
+        </radialGradient>
         <radialGradient id="bb-moon" cx="0.4" cy="0.4" r="0.6">
           <stop offset="0" stopColor="#fff6d8" />
           <stop offset="1" stopColor="#d8c48c" />
@@ -58,16 +65,12 @@ export function BackboxArt() {
       ))}
       <circle cx="250" cy="58" r="30" fill="url(#bb-moon)" />
       <circle cx="240" cy="50" r="5" fill="#c9b47a" opacity="0.5" />
-      {/* Tower */}
-      <path d="M196 170 V78 L222 50 L248 78 V170 Z" fill="#120d22" />
-      <path d="M210 112 V96 a12 12 0 0 1 24 0 V112 Z" fill="#ffb547" opacity="0.9" />
-      <path d="M216 108 q6 -14 12 0 z" fill="#7a4a12" />
-      <circle cx="222" cy="110" r="1.8" fill="#7a4a12" />
+      {/* A chrome ball rolling past the moon */}
+      <circle cx="205" cy="122" r="16" fill="url(#bb-ball)" />
+      <ellipse cx="199" cy="115" rx="5" ry="3" fill="#ffffff" opacity="0.8" />
       <path d="M0 170 V142 Q60 128 120 146 T200 150 V170 Z" fill="#0a0716" />
-      <text x="16" y="70" fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" fontWeight="900" fontStyle="italic"
-        fontSize="54" fill="url(#bb-title)" stroke="#2a0f3e" strokeWidth="3" paintOrder="stroke">Belfry</text>
-      <text x="22" y="100" fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" fontWeight="800"
-        fontSize="22" letterSpacing="7" fill="#b9a6ff" stroke="#1a0a2e" strokeWidth="2" paintOrder="stroke">PINBALL</text>
+      <text x="18" y="78" fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" fontWeight="900" fontStyle="italic"
+        fontSize="50" fill="url(#bb-title)" stroke="#2a0f3e" strokeWidth="3" paintOrder="stroke">{GAME_TITLE.toUpperCase()}</text>
     </svg>
   );
 }

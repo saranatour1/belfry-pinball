@@ -14,8 +14,8 @@ const ADJECTIVES = [
   "Jolly", "Dapper", "Gentle", "Hasty", "Lucky", "Mighty", "Quiet", "Rowdy", "Sturdy", "Wily",
 ];
 const NOUNS = [
-  "Ringer", "Turnip", "Herald", "Falconer", "Jester", "Miller", "Tinker", "Sexton", "Friar", "Mason",
-  "Baker", "Bard", "Cooper", "Pilgrim", "Ranger", "Scribe", "Shepherd", "Smith", "Warden", "Weaver",
+  "Rider", "Turnip", "Herald", "Falconer", "Jester", "Miller", "Tinker", "Pilot", "Friar", "Mason",
+  "Baker", "Bard", "Cooper", "Rover", "Ranger", "Scribe", "Shepherd", "Smith", "Warden", "Weaver",
 ];
 
 export function randomName() {
@@ -73,5 +73,5 @@ export async function ensurePlayer(ctx: MutationCtx, guestKey: string | undefine
 export async function nameOf(ctx: QueryCtx, userId: Id<"users">) {
   const user = await ctx.db.get(userId);
   if (user?.name) return user.name;
-  return (await ctx.runQuery(components.authUsername.public.getUsername, { userId })) ?? "A bell ringer";
+  return (await ctx.runQuery(components.authUsername.public.getUsername, { userId })) ?? "A player";
 }

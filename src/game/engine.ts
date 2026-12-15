@@ -24,6 +24,13 @@ export type GameEvent =
   | { kind: "extraBall" }
   | { kind: "orbit" }
   | { kind: "ramp"; made: boolean }
+  | { kind: "rampEnter" }
+  | { kind: "start" }
+  | { kind: "serve" }
+  | { kind: "loaded" }
+  | { kind: "pull" }
+  | { kind: "tick" }
+  | { kind: "bonusTotal" }
   | { kind: "skill" }
   | { kind: "select"; i: number }
   | { kind: "missionFail" }
@@ -47,6 +54,8 @@ export type Ball = {
   age: number;
   /** Height above the playfield: only above zero on the ramp. */
   z: number;
+  /** Seconds left rolling out of the trough into the plunger lane, or 0. */
+  loading: number;
   /** On the ramp: distance along its track and speed along it (negative rolls back). */
   ramp: { s: number; v: number } | null;
 };
@@ -97,6 +106,8 @@ const RAMP_GRAVITY = 5200;
 const RAMP_DRAG = 0.35;
 export const BALLS_PER_GAME = 3;
 const BALL_SAVE = 7;
+/** Seconds for a served ball to roll from the trough onto the plunger. */
+const SERVE_TIME = 0.9;
 /** How fast a slingshot fires the ball off its face, near the top speed. */
 const SLING_KICK = 1500;
 
@@ -112,24 +123,24 @@ export type Mission = { name: string; kind: MissionKind; goal: number; reward: n
  */
 export const MISSION_TIERS: Mission[][] = [
   [
-    { name: "Ring the Matins", kind: "bells", goal: 8, reward: 10_000, time: 45, hint: "Ring the bells" },
-    { name: "Candle Rounds", kind: "lanes", goal: 3, reward: 10_000, time: 50, hint: "Roll through the top lanes" },
-    { name: "Climb the Stair", kind: "ramps", goal: 2, reward: 10_000, time: 50, hint: "Shoot the left ramp" },
+    { name: "Bumper Practice", kind: "bells", goal: 8, reward: 10_000, time: 45, hint: "Hit the pop bumpers" },
+    { name: "Lane Run", kind: "lanes", goal: 3, reward: 10_000, time: 50, hint: "Roll through the top lanes" },
+    { name: "Ramp Training", kind: "ramps", goal: 2, reward: 10_000, time: 50, hint: "Shoot the left ramp" },
   ],
   [
-    { name: "Circle the Tower", kind: "orbits", goal: 2, reward: 25_000, time: 50, hint: "Loop the ball over the top" },
-    { name: "Gargoyle Hunt", kind: "gargoyles", goal: 3, reward: 25_000, time: 45, hint: "Knock down the gargoyles" },
-    { name: "Peal of Bells", kind: "bells", goal: 16, reward: 25_000, time: 50, hint: "Ring the bells" },
+    { name: "Orbit Loop", kind: "orbits", goal: 2, reward: 25_000, time: 50, hint: "Loop the ball over the top" },
+    { name: "Target Sweep", kind: "gargoyles", goal: 3, reward: 25_000, time: 45, hint: "Knock down the drop targets" },
+    { name: "Bumper Frenzy", kind: "bells", goal: 16, reward: 25_000, time: 50, hint: "Hit the pop bumpers" },
   ],
   [
-    { name: "Night Vigil", kind: "lanes", goal: 6, reward: 50_000, time: 60, hint: "Roll through the top lanes" },
-    { name: "Stair Runner", kind: "ramps", goal: 5, reward: 50_000, time: 60, hint: "Shoot the left ramp" },
-    { name: "Chapel Pilgrim", kind: "chapel", goal: 3, reward: 50_000, time: 60, hint: "Shoot the chapel" },
+    { name: "Lane Marathon", kind: "lanes", goal: 6, reward: 50_000, time: 60, hint: "Roll through the top lanes" },
+    { name: "Ramp Master", kind: "ramps", goal: 5, reward: 50_000, time: 60, hint: "Shoot the left ramp" },
+    { name: "Saucer Hunt", kind: "chapel", goal: 3, reward: 50_000, time: 60, hint: "Shoot the saucer" },
   ],
 ];
 
 export const RANKS = [
-  "Novice", "Ringer", "Sexton", "Chorister", "Verger", "Bellwright", "Precentor", "Bellmaster", "Keeper of the Belfry",
+  "Rookie", "Apprentice", "Regular", "Skilled", "Expert", "Veteran", "Ace", "Master", "Legend",
 ];
 
 /** Seconds a mission's candle gains when all four top lanes are lit. */
@@ -151,6 +162,10 @@ export class Engine {
   jackpotLit = false;
   bellsRung = 0;
   rampsMade = 0;
+  ballRamps = 0;
+  ballOrbits = 0;
+  /** The end-of-ball bonus count: it ticks up, then the multiplier applies, then play goes on. */
+  tally: { base: number; mult: number; shown: number; t: number; tickT: number; paid: boolean } | null = null;
   ballBells = 0;
   ballSave = 0;
   /** How far the plunger is pulled, 0 to 1; pulling while true. */
@@ -206,6 +221,8 @@ export class Engine {
     this.rank = 0;
     this.extraBallLit = false;
     this.extraBalls = 0;
+    this.tally = null;
+    this.events.push({ kind: "start" });
     this.resetForBall();
     this.say("Ball 1. Pull back and launch", 2.5);
   }
@@ -226,11 +243,33 @@ export class Engine {
     this.skillLive = false;
     this.skillLane = 0;
     for (const f of this.flippers) f.up = false;
-    this.balls = [this.newLaneBall()];
+    this.balls = [this.newLaneBall(true)];
+    this.ballRamps = 0;
+    this.ballOrbits = 0;
   }
 
-  private newLaneBall(): Ball {
-    return { x: LANE_X, y: LANE_REST_Y, vx: 0, vy: 0, onPlunger: true, held: 0, saucerCooldown: 0, age: 0, z: 0, ramp: null };
+  /** A ball for the plunger lane: served from the trough (rolling in), or straight onto the plunger. */
+  private newLaneBall(serve = false): Ball {
+    if (serve) this.events.push({ kind: "serve" });
+    return {
+      x: serve ? LANE_X - 45 : LANE_X, y: LANE_REST_Y + (serve ? 22 : 0), vx: 0, vy: 0, onPlunger: !serve, held: 0, saucerCooldown: 0,
+      age: 0, z: 0, ramp: null, loading: serve ? SERVE_TIME : 0,
+    };
+  }
+
+  /** A ball rolling out of the trough under the apron and into the plunger lane. */
+  private loadBall(b: Ball, h: number) {
+    b.loading = Math.max(0, b.loading - h);
+    const t = b.loading / SERVE_TIME;
+    const ease = t * t;
+    b.x = LANE_X - 45 * ease;
+    b.y = LANE_REST_Y + 22 * ease;
+    if (b.loading === 0) {
+      b.onPlunger = true;
+      b.x = LANE_X;
+      b.y = LANE_REST_Y;
+      this.events.push({ kind: "loaded" });
+    }
   }
 
   private say(text: string, t = 1.8) {
@@ -245,14 +284,14 @@ export class Engine {
 
   /** The mission line for the side panel. */
   get missionText() {
-    if (this.phase !== "play") return "Press Start to climb the belfry";
+    if (this.phase !== "play") return "Press Start to play";
     if (this.tilted) return "Tilt. Wait for the next ball";
     if (this.mission) {
       const m = MISSION_TIERS[this.mission.tier][this.mission.i];
-      return `${m.name}: ${m.hint} ${this.mission.progress} of ${m.goal}. Candle ${Math.ceil(this.mission.t)} s`;
+      return `${m.name}: ${m.hint} ${this.mission.progress} of ${m.goal}. Time ${Math.ceil(this.mission.t)} s`;
     }
-    if (this.selected !== null) return `${MISSION_TIERS[this.tier][this.selected].name} picked. Shoot the chapel to accept`;
-    return "Hit a gargoyle to pick a mission";
+    if (this.selected !== null) return `${MISSION_TIERS[this.tier][this.selected].name} picked. Shoot the saucer to accept`;
+    return "Hit a drop target to pick a mission";
   }
 
   private progress(kind: MissionKind, n = 1) {
@@ -271,7 +310,7 @@ export class Engine {
     if (this.rank % 2 === 0) {
       // Every second rank lights an extra ball at the chapel.
       this.extraBallLit = true;
-      this.say(`${m.name} complete. Promoted to ${RANKS[this.rank]}. Extra ball at the chapel`, 3.2);
+      this.say(`${m.name} complete. Promoted to ${RANKS[this.rank]}. Extra ball at the saucer`, 3.2);
     } else if (this.tier > before) {
       this.say(`${m.name} complete. Promoted to ${RANKS[this.rank]}. New missions open`, 3.2);
     } else this.say(`${m.name} complete. +${m.reward.toLocaleString("en-US")}. Promoted to ${RANKS[this.rank]}`, 3.2);
@@ -315,6 +354,7 @@ export class Engine {
   setPlunger(pulling: boolean) {
     if (this.phase !== "play") return;
     if (pulling) {
+      if (!this.pulling) this.events.push({ kind: "pull" });
       this.pulling = true;
       return;
     }
@@ -339,6 +379,7 @@ export class Engine {
       this.ballSave = BALL_SAVE;
     }
     if (this.balls.length === 1 && ball.age === 0) this.skillLive = true;
+    if (this.balls.length === 1 && !this.tilted) this.say(`Ball ${this.ballNo} in play`, 1.2);
     this.events.push({ kind: "launch" });
   }
 
@@ -374,7 +415,7 @@ export class Engine {
       if (this.mission.t <= 0) {
         const m = MISSION_TIERS[this.mission.tier][this.mission.i];
         this.mission = null;
-        this.say(`The candle burned out. ${m.name} failed`, 2.6);
+        this.say(`Time is up. ${m.name} failed`, 2.6);
         this.events.push({ kind: "missionFail" });
       }
     }
@@ -384,6 +425,11 @@ export class Engine {
       if (this.dropResetT <= 0) this.drops = [false, false, false];
     }
 
+    if (this.tally) {
+      for (const f of this.flippers) this.moveFlipper(f, h);
+      this.stepTally(h);
+      return;
+    }
     const sh = h / SUBSTEPS;
     for (let s = 0; s < SUBSTEPS; s++) {
       for (const f of this.flippers) this.moveFlipper(f, sh);
@@ -403,6 +449,10 @@ export class Engine {
   }
 
   private moveBall(b: Ball, h: number) {
+    if (b.loading > 0) {
+      this.loadBall(b, h);
+      return;
+    }
     if (b.onPlunger) {
       b.x = LANE_X;
       b.y = LANE_REST_Y + this.plunge * 26;
@@ -454,6 +504,7 @@ export class Engine {
     const m = RAMP.mouth;
     if (py >= m.y && b.y < m.y && b.x > m.x1 && b.x < m.x2 && b.vy < -500) {
       b.ramp = { s: 0, v: -b.vy };
+      this.events.push({ kind: "rampEnter" });
       b.vx = b.vy = 0;
       return;
     }
@@ -490,7 +541,7 @@ export class Engine {
         this.progress("bells");
         if (this.bellsRung % 12 === 0) {
           this.add(1200);
-          this.say(`The hour strikes: ${this.bellsRung} tolls`);
+          this.say(`Bumper bonus: ${this.bellsRung} hits`);
           this.events.push({ kind: "hour" });
         }
       }
@@ -508,14 +559,14 @@ export class Engine {
           // With no mission running, each gargoyle picks one of the three on offer.
           this.selected = i;
           const m = MISSION_TIERS[this.tier][i];
-          this.say(`${m.name} picked. Shoot the chapel to accept`, 2.4);
+          this.say(`${m.name} picked. Shoot the saucer to accept`, 2.4);
           this.events.push({ kind: "select", i });
         }
         if (this.drops.every(Boolean)) {
           this.add(3000);
           this.jackpotLit = true;
           this.dropResetT = 1.5;
-          this.say("Chapel lit: shoot the saucer for Midnight Toll");
+          this.say("Multiball lit: shoot the saucer");
           this.events.push({ kind: "bank" });
         }
       }
@@ -545,8 +596,8 @@ export class Engine {
             this.mult = Math.min(5, this.mult + 1);
             if (this.mission) {
               this.mission.t += CANDLE_BONUS;
-              this.say(`T O L L: bonus ×${this.mult}. Candle +${CANDLE_BONUS} s`);
-            } else this.say(`T O L L: bonus ×${this.mult}`);
+              this.say(`Top lanes: bonus ×${this.mult}. Time +${CANDLE_BONUS} s`);
+            } else this.say(`Top lanes: bonus ×${this.mult}`);
             this.events.push({ kind: "lanesDone" });
           }
         }
@@ -559,6 +610,7 @@ export class Engine {
     if (b.y < 80 && px >= 300 && b.x < 300 && b.vx < 0 && b.age > 1.5) {
       this.add(1000);
       this.events.push({ kind: "orbit" });
+      this.ballOrbits++;
       this.progress("orbits");
     }
 
@@ -571,7 +623,7 @@ export class Engine {
       } else if (this.jackpotLit) {
         this.jackpotLit = false;
         this.add(5000 + this.ballBells * 100);
-        this.say("Midnight Toll! Two balls", 2.4);
+        this.say("Multiball! Jackpot", 2.4);
         this.events.push({ kind: "saucer", jackpot: true });
         this.events.push({ kind: "multiball" });
         const extra = this.newLaneBall();
@@ -611,10 +663,10 @@ export class Engine {
           if (!this.extraBallLit && !this.chapelExtraGiven) {
             this.chapelExtraGiven = true;
             this.extraBallLit = true;
-            this.say("Chapel level 4! Extra ball lit", 2.6);
+            this.say("Saucer level 4! Extra ball lit", 2.6);
           }
         } else if (!this.message || this.message.t < 1) {
-          this.say(`Chapel level ${level}: ${CHAPEL_AWARDS[level - 1].toLocaleString("en-US")}`);
+          this.say(`Saucer level ${level}: ${CHAPEL_AWARDS[level - 1].toLocaleString("en-US")}`);
         }
       }
     }
@@ -657,9 +709,10 @@ export class Engine {
     if (this.tilted) return;
     this.add(2000);
     this.rampsMade++;
+    this.ballRamps++;
     this.events.push({ kind: "ramp", made: true });
     this.progress("ramps");
-    if (!this.message || this.message.t < 1) this.say(`The Stair: 2,000`);
+    if (!this.message || this.message.t < 1) this.say(`Ramp: 2,000`);
   }
 
   /** Push a ball out of a segment and bounce it. Returns the speed it hit with, or 0. */
@@ -787,32 +840,57 @@ export class Engine {
       return;
     }
     if (this.ballSave > 0 && !this.tilted) {
-      this.balls = [this.newLaneBall()];
+      this.balls = [this.newLaneBall(true)];
       this.say("Ball saved. Launch again", 2.2);
       this.events.push({ kind: "save" });
       return;
     }
-    const bonus = this.tilted ? 0 : this.ballBells * 25 * this.mult;
-    this.score += bonus;
     this.events.push({ kind: "drain" });
+    const base = this.tilted ? 0 : this.ballBells * 50 + this.ballRamps * 1000 + this.ballOrbits * 500;
+    this.tally = { base, mult: this.tilted ? 1 : this.mult, shown: 0, t: 0, tickT: 0, paid: false };
+    for (const f of this.flippers) f.up = false;
+    this.say("Ball lost", 1.2);
+  }
+
+  /** Count the bonus up, apply the multiplier, then serve the next ball or end the game. */
+  private stepTally(h: number) {
+    const t = this.tally!;
+    t.t += h;
+    const countEnd = 1.0 + Math.min(1.4, t.base / 4000);
+    if (t.t > 0.8 && t.t < countEnd) {
+      t.shown = Math.round((t.base * (t.t - 0.8)) / (countEnd - 0.8) / 10) * 10;
+      t.tickT -= h;
+      if (t.tickT <= 0) {
+        t.tickT = 0.06;
+        this.events.push({ kind: "tick" });
+      }
+      this.say(`Bonus ${t.shown.toLocaleString("en-US")}`, 1);
+    } else if (t.t >= countEnd && !t.paid) {
+      t.paid = true;
+      t.shown = t.base * t.mult;
+      this.score += t.shown;
+      this.say(t.mult > 1 ? `Bonus ${t.base.toLocaleString("en-US")} × ${t.mult} = ${t.shown.toLocaleString("en-US")}` : `Bonus ${t.shown.toLocaleString("en-US")}`, 2);
+      this.events.push({ kind: "bonusTotal" });
+    }
+    if (t.t < countEnd + 1.3) return;
+    this.tally = null;
     if (this.extraBalls > 0) {
       this.extraBalls--;
-      const tolls = this.ballBells;
       this.resetForBall();
-      this.say(`Bonus ${bonus.toLocaleString()} for ${tolls} tolls. Shoot again`, 2.6);
+      this.say("Shoot again", 2.2);
       return;
     }
     if (this.ballNo >= BALLS_PER_GAME) {
       this.phase = "over";
       this.pulling = false;
       this.plunge = 0;
+      this.say("Game over", 4);
       this.events.push({ kind: "gameOver" });
       return;
     }
     this.ballNo++;
-    const tolls = this.ballBells;
     this.resetForBall();
-    this.say(`Bonus ${bonus.toLocaleString()} for ${tolls} tolls. Ball ${this.ballNo}`, 2.6);
+    this.say(`Ball ${this.ballNo}`, 2);
   }
 }
 

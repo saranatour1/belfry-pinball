@@ -22,7 +22,7 @@ export const player = query({
     if (userId !== null) return { name: await nameOf(ctx, userId), guest: false, named: true };
     const guest = await findGuest(ctx, guestKey);
     if (!guest) return null;
-    return { name: guest.name ?? "A bell ringer", guest: true, named: guest.named ?? false };
+    return { name: guest.name ?? "A player", guest: true, named: guest.named ?? false };
   },
 });
 

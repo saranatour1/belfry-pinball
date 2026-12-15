@@ -79,8 +79,8 @@ export const BELLS = [
 /** Posts at the bottom of the inlane guides and between top lanes. */
 export const POSTS = [{ x: 75, y: 735, r: 5 }, { x: 475, y: 735, r: 5 }];
 
-/** Top rollover lanes, spelling T O L L. */
-export const LANES = [185, 245, 305, 365].map((x, i) => ({ x, y: 150, letter: "TOLL"[i] }));
+/** Top rollover lanes. */
+export const LANES = [185, 245, 305, 365].map((x) => ({ x, y: 150, letter: "\u25BC" }));
 
 /**
  * The gargoyle drop targets: a bank of three across the middle, facing the flippers. The bank
