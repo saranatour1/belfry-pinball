@@ -365,13 +365,13 @@ export class Renderer {
       ctx.strokeStyle = down ? "#2a3048" : "#6b5532";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(d.x - 6, d.y - d.h / 2 + 2, 10, d.h - 4, 3);
+      ctx.roundRect(d.x - d.w / 2 + 2, d.y - 6, d.w - 4, 10, 3);
       ctx.fill();
       ctx.stroke();
       if (!down) {
         ctx.fillStyle = "#6b5532";
         ctx.beginPath();
-        ctx.arc(d.x - 1, d.y, 2.5, 0, Math.PI * 2);
+        ctx.arc(d.x, d.y - 1, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
     });

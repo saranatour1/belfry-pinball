@@ -5,7 +5,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { MISSION_TIERS, flipperTip, type Engine, type MissionKind } from "./engine";
 import {
-  ARC, BALL_R, BELLS, DROPS, FLIPPER_LEN, GATE, LANES, LANE_REST_Y, LANE_X, POSTS, SAUCER, SLINGS, TABLE_H, TABLE_W, WALLS,
+  ARC, BALL_R, BELLS, DROPS, DROP_ANGLE, FLIPPER_LEN, GATE, LANES, LANE_REST_Y, LANE_X, POSTS, RAMP, RAMP_ENTRANCE, SAUCER, SLINGS, TABLE_H, TABLE_W, WALLS,
   type Seg,
 } from "./table";
 
@@ -29,6 +29,10 @@ function materials() {
   return {
     wall: phong(0x9298ab, 30, 0x777777),
     wallDark: phong(0x3d4152, 20, 0x333333),
+    wood: phong(0x3a2212, 35, 0x4a3020),
+    bellBronze: phong(0xc98a2a, 50, 0x8a6a40),
+    steel: phong(0x7c8190, 60, 0x666666),
+    wire: phong(0xa9afbd, 90, 0x888888),
     rail: phong(0xb8142c, 90, 0xffb0b0),
     gold: phong(0xf2b23a, 120, 0xffffff),
     chrome: phong(0xd8dde8, 160, 0xffffff),
@@ -70,16 +74,14 @@ export class Renderer3D {
   private leftColumn: Lamp[] = [];
   private rightColumn: Lamp[] = [];
   private bellArrows: Lamp[] = [];
-  private bottomRow: Lamp[] = [];
   private chapelArrow!: Lamp;
-  private dropArrow!: Lamp;
   private orbitArrow!: Lamp;
   private inlaneArrows: Lamp[] = [];
   private outlaneLamps: Lamp[] = [];
   private againLamp!: Lamp;
   private extraLamp!: Lamp;
   private chapelGlow!: Lamp;
-  private selectLamps: Lamp[] = [];
+  private dropFaces: THREE.MeshPhongMaterial[] = [];
   private slingFaces: { mesh: THREE.Object3D; rest: THREE.Vector3; out: THREE.Vector3 }[] = [];
   private chapelLevelLamps: Lamp[] = [];
   private plunger!: THREE.Group;
@@ -88,8 +90,8 @@ export class Renderer3D {
   private shake = 0;
   private time = 0;
   private size = { w: 0, h: 0 };
-  private baseCam = new THREE.Vector3(0, 9.8, 7.0);
-  private lookAt = new THREE.Vector3(0, 0, 0.2);
+  private baseCam = new THREE.Vector3(0, 9.6, 7.7);
+  private lookAt = new THREE.Vector3(0, 0, 0.55);
 
   constructor(private canvas: HTMLCanvasElement) {
     const mobile = matchMedia("(pointer: coarse)").matches;
@@ -106,7 +108,7 @@ export class Renderer3D {
     this.buildPlayfield();
     this.buildCabinet();
     this.buildWalls();
-    this.buildWireforms();
+    this.buildRamp();
     this.buildBells();
     this.buildSlings();
     this.buildPosts();
@@ -119,7 +121,7 @@ export class Renderer3D {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 0.78);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.45, 0.3, 0.86);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
   }
@@ -224,9 +226,20 @@ export class Renderer3D {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Painted ramps: chunky purple bands with chevrons, outlined in yellow.
-    this.paintRamp(ctx, [[62, 720], [70, 560], [105, 420], [160, 300], [215, 240]], 38);
-    this.paintRamp(ctx, [[488, 720], [480, 600], [460, 470], [420, 360]], 34);
+    // The left orbit lane, painted where the ball really runs.
+    this.paintRamp(ctx, [[62, 640], [60, 520], [62, 400], [80, 300], [120, 220]], 30);
+    // An apron in front of the ramp mouth.
+    ctx.fillStyle = "#5a2bb0";
+    ctx.strokeStyle = "#ffd23a";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(97, 612);
+    ctx.lineTo(143, 612);
+    ctx.lineTo(150, 660);
+    ctx.lineTo(90, 660);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     // Central ring target: a blue glow under the lamps.
     const ring = ctx.createRadialGradient(RING_CENTER.x, RING_CENTER.y, 4, RING_CENTER.x, RING_CENTER.y, 120);
     ring.addColorStop(0, "#9ef0ff");
@@ -287,11 +300,10 @@ export class Renderer3D {
     });
     ctx.font = `800 9px ${FONT}`;
     ctx.fillStyle = "#ffffff";
-    for (let m = 2; m <= 5; m++) ctx.fillText(`${m}×`, 215 + (m - 2) * 40, 470);
-    ctx.fillText("RANK", 275, 836);
-    ctx.fillText("EXTRA BALL", SAUCER.x - 10, 606);
+    for (let m = 2; m <= 5; m++) ctx.fillText(`${m}×`, 215 + (m - 2) * 40, 814);
+    ctx.fillText("RANK", 275, 856);
+    ctx.fillText("EXTRA BALL", SAUCER.x - 32, 606);
     ctx.fillText("SHOOT AGAIN", 275, 980);
-    ctx.fillText("GARGOYLES", 100, 598);
     ctx.save();
     ctx.translate(545, 760);
     ctx.rotate(-Math.PI / 2);
@@ -371,7 +383,7 @@ export class Renderer3D {
     }
   }
 
-  /** Grey bevelled walls around the table, like the era's flat-shaded cabinets. */
+  /** A dark wooden cabinet with chrome side rails around the playfield. */
   private buildCabinet() {
     const add = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -381,11 +393,12 @@ export class Renderer3D {
       return mesh;
     };
     const len = TABLE_H * S + 0.5;
-    add(0.3, 0.9, len, wx(-15), 0.35, 0.05, this.m.wall);
-    add(0.3, 0.9, len, wx(615), 0.35, 0.05, this.m.wall);
-    add(0.3, 0.06, len, wx(-15), 0.82, 0.05, this.m.wallDark);
-    add(0.3, 0.06, len, wx(615), 0.82, 0.05, this.m.wallDark);
-    add(TABLE_W * S + 0.6, 1.1, 0.3, 0, 0.45, wz(-15), this.m.wall);
+    add(0.3, 0.5, len, wx(-15), 0.2, 0.05, this.m.wood);
+    add(0.3, 0.5, len, wx(615), 0.2, 0.05, this.m.wood);
+    add(0.34, 0.04, len, wx(-15), 0.47, 0.05, this.m.steel);
+    add(0.34, 0.04, len, wx(615), 0.47, 0.05, this.m.steel);
+    add(TABLE_W * S + 0.6, 0.7, 0.3, 0, 0.3, wz(-15), this.m.wood);
+    add(TABLE_W * S + 0.64, 0.04, 0.34, 0, 0.67, wz(-15), this.m.steel);
     // Apron, which hides drained balls.
     add(TABLE_W * S, 0.22, 0.5, 0, 0.11, wz(1020), this.m.wallDark);
     add(TABLE_W * S, 0.03, 0.52, 0, 0.235, wz(1020), this.m.red);
@@ -393,7 +406,7 @@ export class Renderer3D {
 
   /** Red lacquered rails with gold caps for every wall. */
   private buildWalls() {
-    const segs: Seg[] = [...WALLS, GATE];
+    const segs: Seg[] = [...WALLS, ...RAMP_ENTRANCE, GATE];
     const box = new THREE.BoxGeometry(1, 1, 1);
     const body = new THREE.InstancedMesh(box, this.m.rail, segs.length);
     const cap = new THREE.InstancedMesh(box, this.m.gold, segs.length);
@@ -417,36 +430,101 @@ export class Renderer3D {
     this.scene.add(body, cap);
   }
 
-  /** Raised wire ramps: two shiny tubes on chrome posts, high enough to pass over the ball. */
-  private buildWireforms() {
-    const wire = (pts: number[][], height: number, mat: THREE.Material, gap = 7) => {
-      for (const side of [-1, 1]) {
-        const curvePts = pts.map(([x, y], i) => {
-          const [nx, ny] = pts[Math.min(i + 1, pts.length - 1)];
-          const [px, py] = pts[Math.max(i - 1, 0)];
-          const tx = nx - px;
-          const ty = ny - py;
-          const l = Math.hypot(tx, ty) || 1;
-          return new THREE.Vector3(wx(x + (-ty / l) * gap * side), height, wz(y + (tx / l) * gap * side));
-        });
-        const curve = new THREE.CatmullRomCurve3(curvePts);
-        const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 0.018, 8), mat);
-        tube.castShadow = true;
-        this.scene.add(tube);
-      }
-      const post = new THREE.CylinderGeometry(0.012, 0.012, height, 6);
-      for (let i = 0; i < pts.length; i += 2) {
-        const p = new THREE.Mesh(post, this.m.chrome);
-        p.position.set(wx(pts[i][0]), height / 2, wz(pts[i][1]));
-        this.scene.add(p);
-      }
+  /**
+   * The Stair: a purple plastic ramp rising from its mouth, then a chrome wire track on posts
+   * that climbs over the table and drops into the right inlane. The ball rides exactly this path.
+   */
+  private buildRamp() {
+    const pts = RAMP.path.map(([x, y, h]) => new THREE.Vector3(wx(x), h * S, wz(y)));
+    const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+    const plasticT = RAMP.plasticEnd / (pts.length - 1);
+    const sideAt = (t: number) => {
+      const tan = curve.getTangent(t);
+      return new THREE.Vector3(-tan.z, 0, tan.x).normalize();
     };
-    // Around the top of the arc, from the shooter lane to the upper left.
-    const arc: number[][] = [];
-    for (let a = -0.25; a >= -Math.PI + 0.2; a -= 0.18) arc.push([ARC.cx + Math.cos(a) * (ARC.r - 22), ARC.cy + Math.sin(a) * (ARC.r - 22)]);
-    wire(arc, 0.62, this.m.red);
-    // Down the left side to the gargoyles.
-    wire([[52, 300], [50, 360], [50, 420]], 0.55, this.m.chrome);
+
+    // Plastic: a floor and two side walls, as strips along the first part of the track.
+    const n = 24;
+    const half = 0.25;
+    const wallH = 0.2;
+    const floor: number[] = [];
+    const walls: number[] = [];
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * plasticT;
+      const p = curve.getPoint(t);
+      const side = sideAt(t);
+      const l = p.clone().addScaledVector(side, -half);
+      const r = p.clone().addScaledVector(side, half);
+      floor.push(l.x, l.y + 0.005, l.z, r.x, r.y + 0.005, r.z);
+      walls.push(l.x, l.y, l.z, l.x, l.y + wallH, l.z, r.x, r.y, r.z, r.x, r.y + wallH, r.z);
+    }
+    const strip = (pos: number[], stride: number, pairs: [number, number][]) => {
+      const idx: number[] = [];
+      for (let i = 0; i < n; i++)
+        for (const [a, b] of pairs) {
+          const i0 = i * stride + a;
+          const i1 = i * stride + b;
+          const j0 = (i + 1) * stride + a;
+          const j1 = (i + 1) * stride + b;
+          idx.push(i0, i1, j0, i1, j1, j0);
+        }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      return geo;
+    };
+    const plastic = new THREE.MeshPhongMaterial({
+      color: 0x8a4dff, emissive: 0x2a0a66, transparent: true, opacity: 0.72, shininess: 140, specular: 0xffffff, side: THREE.DoubleSide,
+    });
+    const floorMesh = new THREE.Mesh(strip(floor, 2, [[0, 1]]), plastic);
+    floorMesh.receiveShadow = true;
+    const wallMesh = new THREE.Mesh(strip(walls, 4, [[0, 1], [2, 3]]), plastic);
+    this.scene.add(floorMesh, wallMesh);
+    // Yellow lips along the top of both plastic walls.
+    for (const s of [-1, 1]) {
+      const lip: THREE.Vector3[] = [];
+      for (let i = 0; i <= n; i++) {
+        const t = (i / n) * plasticT;
+        lip.push(curve.getPoint(t).addScaledVector(sideAt(t), s * half).add(new THREE.Vector3(0, wallH, 0)));
+      }
+      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lip), 40, 0.018, 6), this.m.yellow));
+    }
+
+    // Wire: two lower rails the ball rolls on and two guard rails above them.
+    const wire = (offset: number, lift: number) => {
+      const line: THREE.Vector3[] = [];
+      const m = 120;
+      for (let i = 0; i <= m; i++) {
+        const t = plasticT + (i / m) * (1 - plasticT);
+        line.push(curve.getPoint(t).addScaledVector(sideAt(t), offset).add(new THREE.Vector3(0, lift, 0)));
+      }
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 200, 0.014, 6), this.m.wire);
+      tube.castShadow = true;
+      this.scene.add(tube);
+    };
+    wire(-0.07, 0.03);
+    wire(0.07, 0.03);
+    wire(-0.13, 0.17);
+    wire(0.13, 0.17);
+    // Chrome posts holding the wire up, with a small cross-bar under the rails.
+    const postGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6);
+    const barGeo = new THREE.BoxGeometry(0.3, 0.015, 0.015);
+    for (let i = RAMP.plasticEnd + 1; i < RAMP.path.length - 1; i++) {
+      const t = i / (RAMP.path.length - 1);
+      const p = curve.getPoint(t);
+      for (const s of [-1, 1]) {
+        const at = p.clone().addScaledVector(sideAt(t), s * 0.13);
+        const post = new THREE.Mesh(postGeo, this.m.wire);
+        post.scale.y = p.y + 0.17;
+        post.position.set(at.x, (p.y + 0.17) / 2, at.z);
+        this.scene.add(post);
+      }
+      const bar = new THREE.Mesh(barGeo, this.m.wire);
+      bar.position.set(p.x, p.y + 0.02, p.z);
+      bar.rotation.y = -Math.atan2(sideAt(t).z, sideAt(t).x);
+      this.scene.add(bar);
+    }
   }
 
   /** Bells on red pop-bumper skirts, with white caps ringed in lamps. */
@@ -469,12 +547,14 @@ export class Renderer3D {
       lamp.mesh.position.set(wx(b.x), 0.12, wz(b.y));
       this.bellRings.push(lamp);
       const cap = this.lamp(capGeo, ["#ffffff", "#9cf0ff", "#ffffff"][i]);
-      cap.mat.color.set(0xf4f4f4);
+      cap.mat.color.set(0xb01828);
+      cap.mat.shininess = 40;
+      cap.mat.specular.set(0x553333);
       cap.mesh.position.set(wx(b.x), 0.145, wz(b.y));
       this.bellCaps.push(cap);
       const group = new THREE.Group();
       group.position.set(wx(b.x), 0.16, wz(b.y));
-      const bell = new THREE.Mesh(bellGeo, this.m.gold);
+      const bell = new THREE.Mesh(bellGeo, this.m.bellBronze);
       bell.castShadow = true;
       group.add(bell);
       const top = new THREE.Mesh(crown, this.m.gold);
@@ -571,12 +651,14 @@ export class Renderer3D {
     for (let i = 0; i < 4; i++) ctx.fillRect(18 + i * 8, 66, 4, 6);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const face = new THREE.MeshPhongMaterial({ map: tex, shininess: 60 });
-    const geo = new THREE.BoxGeometry(0.07, 0.3, 0.38);
-    const mats = [face, this.m.yellow, this.m.yellow, this.m.yellow, this.m.yellow, this.m.yellow];
+    const geo = new THREE.BoxGeometry(0.38, 0.3, 0.07);
+    const y = this.m.yellow;
     for (const d of DROPS) {
-      const mesh = new THREE.Mesh(geo, mats);
-      mesh.position.set(wx(d.x) - 0.02, 0.15, wz(d.y));
+      const face = new THREE.MeshPhongMaterial({ map: tex, shininess: 60, emissive: 0xffe080, emissiveIntensity: 0 });
+      this.dropFaces.push(face);
+      const mesh = new THREE.Mesh(geo, [y, y, y, y, face, y]);
+      mesh.position.set(wx(d.x), 0.15, wz(d.y) - 0.02);
+      mesh.rotation.y = -DROP_ANGLE;
       mesh.castShadow = true;
       this.scene.add(mesh);
       this.dropMeshes.push(mesh);
@@ -652,7 +734,7 @@ export class Renderer3D {
     const small = this.round(0.04);
 
     // Bonus multiplier lamps.
-    for (let m = 0; m < 4; m++) this.multLamps.push(this.insert(big, "#ffb21a", 215 + m * 40, 452));
+    for (let m = 0; m < 4; m++) this.multLamps.push(this.insert(big, "#ffb21a", 215 + m * 40, 796));
     // The central ring: an inner ring that chases and an outer ring that fills with mission progress.
     const ringColors = ["#ff3a3a", "#ffe14a", "#3aff7a", "#3ab4ff"];
     for (let i = 0; i < 12; i++) {
@@ -664,26 +746,23 @@ export class Renderer3D {
       this.outerRing.push(this.insert(mid, ringColors[i % 4], RING_CENTER.x + Math.cos(a) * 96, RING_CENTER.y + Math.sin(a) * 96));
     }
     this.ringCore = this.insert(this.round(0.22), "#5ad8ff", RING_CENTER.x, RING_CENTER.y);
-    for (let i = 0; i < 8; i++) this.rankLamps.push(this.insert(diamond, "#9fd2ff", 205 + i * 20, 818));
+    for (let i = 0; i < 8; i++) this.rankLamps.push(this.insert(diamond, "#9fd2ff", 205 + i * 20, 838));
     // Mission select lamps beside the gargoyles, and the chapel level lamps under the saucer.
-    DROPS.forEach((d, i) => this.selectLamps.push(this.insert(mid, ["#ff3a3a", "#ffe14a", "#3ab4ff"][i], 82, d.y)));
-    for (let i = 0; i < 4; i++) this.chapelLevelLamps.push(this.insert(small, "#ff8a1a", 440 + i * 20, 615));
+    for (let i = 0; i < 4; i++) this.chapelLevelLamps.push(this.insert(small, "#ff8a1a", 425 + i * 18, 628));
     // Lamp columns down both sides of the ring.
     for (let i = 0; i < 6; i++) {
       this.leftColumn.push(this.insert(small, i % 2 ? "#ffe14a" : "#ff3a3a", 150, 560 + i * 26));
       this.rightColumn.push(this.insert(small, i % 2 ? "#ffe14a" : "#3aff7a", 400, 560 + i * 26));
     }
     // A chase row under the logo.
-    for (let i = 0; i < 9; i++) this.bottomRow.push(this.insert(small, ["#ff3a3a", "#ffe14a", "#3ab4ff"][i % 3], 195 + i * 20, 795));
     // Arrows under each bell, and at every shot.
     BELLS.forEach((b) => this.bellArrows.push(this.insert(smallArrow, "#ffe14a", b.x, b.y + 50)));
     this.chapelArrow = this.insert(arrow, "#ffb21a", 425, 572, -0.75);
-    this.dropArrow = this.insert(arrow, "#ff3a3a", 112, 512, 1.57);
     this.orbitArrow = this.insert(arrow, "#3ab4ff", 125, 345, 0.6);
     this.inlaneArrows = [this.insert(arrow, "#3aff7a", 97, 790, Math.PI), this.insert(arrow, "#3aff7a", 453, 790, Math.PI)];
     this.outlaneLamps = [this.insert(mid, "#ff3a3a", 52, 800), this.insert(mid, "#ff3a3a", 498, 800)];
     this.againLamp = this.insert(this.round(0.08), "#ff3a3a", 275, 960);
-    this.extraLamp = this.insert(this.round(0.075), "#3aff7a", SAUCER.x - 10, 588);
+    this.extraLamp = this.insert(this.round(0.075), "#3aff7a", SAUCER.x - 32, 588);
     // Lane lamps and candles over the top lanes.
     for (const lane of LANES) this.laneLamps.push(this.insert(mid, "#ff3a3a", lane.x, 182));
     const candleGeo = new THREE.CylinderGeometry(0.035, 0.04, 0.14, 12);
@@ -835,8 +914,9 @@ export class Renderer3D {
       const shadow = this.ballShadows[i];
       mesh.visible = shadow.visible = !!b;
       if (!b) return;
-      mesh.position.set(wx(b.x), BALL_R * S, wz(b.y));
-      shadow.position.set(wx(b.x) + 0.04, 0.008, wz(b.y) - 0.04);
+      mesh.position.set(wx(b.x), (BALL_R + b.z) * S, wz(b.y));
+      shadow.position.set(wx(b.x) + 0.04 + b.z * S * 0.3, 0.008, wz(b.y) - 0.04);
+      (shadow.material as THREE.MeshBasicMaterial).opacity = b.z > 0 ? 0.25 : 0.6;
     });
 
     g.flippers.forEach((f, i) => {
@@ -850,8 +930,8 @@ export class Renderer3D {
       const k = g.bellFlash[i] / 0.22;
       grp.rotation.x = this.reducedMotion ? 0 : Math.sin(k * Math.PI * 3) * 0.3 * k;
       grp.rotation.z = this.reducedMotion ? 0 : Math.cos(k * Math.PI * 3) * 0.15 * k;
-      this.set(this.bellRings[i], k > 0 ? 1 : 0.3);
-      this.set(this.bellCaps[i], k > 0 ? 0.9 : 0.05);
+      this.set(this.bellRings[i], k > 0 ? 1 : 0.15);
+      this.set(this.bellCaps[i], k > 0 ? 0.7 : 0);
     });
     this.slingLamps.forEach((l, i) => this.set(l, g.slingFlash[i] > 0 ? 1 : 0));
     this.slingFaces.forEach((f, i) => {
@@ -874,7 +954,11 @@ export class Renderer3D {
       this.set(this.candles[i], g.lanes[i] ? (this.reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(this.time * 20 + i)) : 0);
       this.set(this.laneLamps[i], skill && i === g.skillLane ? this.blink(8) : g.lanes[i] || (kind === "lanes" && this.blink(2)));
     });
-    this.selectLamps.forEach((l, i) => this.set(l, mission ? 0.05 : g.selected === i ? 1 : g.selected === null && playing && this.chase(i, 3, 2, 1) ? 0.7 : 0.05));
+    // The gargoyles glow to show the mission they pick: steady when picked, chasing while you choose.
+    this.dropFaces.forEach((mat, i) => {
+      const k = mission ? (kind === "gargoyles" && this.blink(3) ? 0.5 : 0) : g.selected === i ? 0.9 : g.selected === null && playing && this.chase(i, 3, 2, 1) ? 0.45 : 0;
+      mat.emissiveIntensity = k;
+    });
     this.chapelLevelLamps.forEach((l, i) => this.set(l, g.chapelLevel > i ? 1 : g.chapelLevel === i && g.chapelT > 0 && this.blink(3) ? 0.6 : 0.05));
     this.multLamps.forEach((l, i) => this.set(l, g.mult >= i + 2));
     this.rankLamps.forEach((l, i) => this.set(l, g.rank > i));
@@ -887,7 +971,6 @@ export class Renderer3D {
       this.set(this.ringCore, 0.35);
     }
     this.innerRing.forEach((l, i) => this.set(l, this.chase(11 - i, 12, 9, 3) ? 0.9 : 0.1));
-    this.bottomRow.forEach((l, i) => this.set(l, this.chase(i, 9, 7, 3) ? 0.9 : 0.1));
     this.leftColumn.forEach((l, i) => this.set(l, g.jackpotLit ? this.blink(6) : this.chase(5 - i, 6, 5, 2) ? 0.7 : 0.08));
     this.rightColumn.forEach((l, i) => this.set(l, g.jackpotLit ? !this.blink(6) : this.chase(5 - i, 6, 5, 2) ? 0.7 : 0.08));
     this.bellArrows.forEach((l, i) => this.set(l, g.bellFlash[i] > 0 || (kind === "bells" && this.blink(3))));
@@ -895,7 +978,6 @@ export class Renderer3D {
     this.set(this.chapelArrow, playing && (g.jackpotLit || g.extraBallLit || g.selected !== null || kind === "chapel") && this.blink(), chapelColor);
     this.set(this.chapelGlow, g.jackpotLit || g.saucerFlash > 0 ? 1 : 0.15);
     this.set(this.extraLamp, g.extraBallLit && this.blink(2));
-    this.set(this.dropArrow, playing && (kind === "gargoyles" || (!mission && g.selected === null)) && this.blink());
     this.set(this.orbitArrow, playing && kind === "orbits" && this.blink());
     const saving = g.ballSave > 0 && !g.ballWaiting;
     this.inlaneArrows.forEach((l) => this.set(l, saving && (g.ballSave > 2 || this.blink(6))));

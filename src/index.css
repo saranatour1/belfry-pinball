@@ -92,11 +92,14 @@ p { margin: 0; }
 .touch-hint {
   display: none;
   position: absolute;
-  right: 3%;
-  bottom: 13%;
-  max-width: 40%;
+  left: 50%;
+  top: 0.5rem;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #000c;
   font-size: 0.75rem;
-  text-align: right;
   color: var(--gold);
   pointer-events: none;
 }
@@ -217,9 +220,8 @@ kbd {
 .bb-ball-m { display: none; color: #ff5a4a; font-size: 0.85rem; white-space: nowrap; }
 .bb-score .dots { height: 1.7rem; width: 100%; display: block; }
 .bb-player .dots { height: 1.7rem; width: auto; }
-.dots { filter: drop-shadow(0 0 2px #8f7dff); }
-.dot-on { fill: #c4b8ff; }
-.dot-off { fill: #110e22; }
+.dot-on { fill: #cdbfff; filter: drop-shadow(0 0 1.5px #8f7dff); }
+.dot-off { fill: #0d0b19; }
 /* Dot-matrix lettering: bold glowing text cut into dots by a mask. */
 .dot-text {
   margin: 0;
@@ -241,7 +243,7 @@ kbd {
   filter: drop-shadow(0 0 4px #7b62ff);
 }
 .bb-mission { min-height: 6rem; }
-.bb-status { color: #9a93c8; font-size: 0.8rem; display: grid; gap: 0.4rem; flex: 1; align-content: start; }
+.bb-status { color: #9a93c8; font-size: 0.8rem; display: grid; gap: 0.4rem; align-content: start; }
 .bb-rank { margin: 0; color: #f2cd78; }
 .bb-rank strong { color: #ffe39a; text-shadow: 0 0 6px #ffb54766; }
 .bb-meta { margin: 0; color: #8a83b8; }

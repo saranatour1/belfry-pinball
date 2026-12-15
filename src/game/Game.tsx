@@ -275,7 +275,7 @@ export function GameView({
       <section className="backbox" aria-label="Scoreboard">
         <div className="bb-menu">
           <button type="button" className="bb-btn" aria-pressed={!muted} onClick={() => setMuted((m) => !m)}>
-            {muted ? "Sound off" : "Sound on"}
+            Sound
           </button>
           {playing && (
             <>

@@ -144,7 +144,7 @@ function HowTo() {
           <strong>Skill shot.</strong> While the ball waits, one top-lane lamp hops along. Launch so the ball drops through that lane for 25,000.
         </li>
         <li>
-          <strong>Pick a mission.</strong> Each gargoyle target on the left picks one of the three missions on offer. Shoot the chapel saucer on the right to accept it.
+          <strong>Pick a mission.</strong> Each of the three gargoyle targets in the middle picks one of the three missions on offer. Shoot the chapel saucer on the right to accept it.
         </li>
         <li>
           <strong>Beat the candle.</strong> A mission has a time limit, shown in the mission box. Light all four top lanes to add 15 seconds. When it runs out, the mission fails and you can pick again.
@@ -159,10 +159,16 @@ function HowTo() {
           <strong>Top lanes.</strong> Loop the ball over the top to reach the T O L L lanes. Lighting all four raises the end-of-ball bonus, up to 5×. The flippers move the lit lanes.
         </li>
         <li>
+          <strong>The Stair.</strong> Shoot the purple ramp on the left from the right flipper. The ball climbs the wire track over the table and drops back into the right inlane for 2,000. Too soft and it rolls back out.
+        </li>
+        <li>
+          <strong>Left orbit.</strong> The lane along the left wall loops the ball over the top lanes and back down to the left flipper.
+        </li>
+        <li>
           <strong>Midnight Toll.</strong> Drop all three gargoyles to light the chapel for a jackpot and a second ball.
         </li>
         <li>
-          <strong>Safety.</strong> For the first 7 seconds after a launch, a drained ball comes back. The slingshots above the flippers fire the ball back up hard.
+          <strong>Safety.</strong> Each ball gets one ball save: for 7 seconds after its first launch, a drained ball comes back. The slingshots above the flippers fire the ball back up hard.
         </li>
       </ol>
     </section>

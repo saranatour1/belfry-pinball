@@ -18,7 +18,7 @@ export type Seg = {
 };
 
 const mirror = (p: Vec): Vec => ({ x: 550 - p.x, y: p.y });
-const seg = (ax: number, ay: number, bx: number, by: number, e = 0.45): Seg => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, e });
+const seg = (ax: number, ay: number, bx: number, by: number, e = 0.3): Seg => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, e });
 const mirrorSeg = (s: Seg): Seg => ({ a: mirror(s.b), b: mirror(s.a), e: s.e });
 
 export const ARC = { cx: 300, cy: 290, r: 270 };
@@ -49,8 +49,8 @@ export const WALLS: Seg[] = [
   ...leftSlingBack,
   ...leftSlingBack.map(mirrorSeg),
   ...topGuides,
-  // Upper-left deflector: a ball orbiting the arc is turned into the bells.
-  seg(30, 250, 100, 295, 0.3),
+  // The left orbit comes down onto this guide, which rolls the ball into the left inlane.
+  seg(30, 648, 72, 716, 0.2),
   // Ramp-shaped shoulder above the chapel saucer on the right.
   seg(520, 470, 488, 492, 0.3),
 ];
@@ -82,8 +82,22 @@ export const POSTS = [{ x: 75, y: 735, r: 5 }, { x: 475, y: 735, r: 5 }];
 /** Top rollover lanes, spelling T O L L. */
 export const LANES = [185, 245, 305, 365].map((x, i) => ({ x, y: 150, letter: "TOLL"[i] }));
 
-/** The drop target bank on the left wall. */
-export const DROPS = [0, 1, 2].map((i) => ({ x: 49, y: 470 + i * 42, h: 40 }));
+/**
+ * The gargoyle drop targets: a bank of three across the middle, facing the flippers. The bank
+ * is angled so a ball that lands behind it rolls off the low end instead of resting on it.
+ */
+export const DROP_ANGLE = -0.22;
+export const DROPS = [0, 1, 2].map((i) => ({
+  x: 230 + i * 45 * Math.cos(DROP_ANGLE),
+  y: 500 + i * 45 * Math.sin(DROP_ANGLE),
+  w: 40,
+}));
+/** A drop target's face as a segment. */
+export function dropSeg(d: { x: number; y: number; w: number }): Seg {
+  const c = (Math.cos(DROP_ANGLE) * d.w) / 2;
+  const s = (Math.sin(DROP_ANGLE) * d.w) / 2;
+  return { a: { x: d.x - c, y: d.y - s }, b: { x: d.x + c, y: d.y + s }, e: 0.3 };
+}
 
 /** The chapel saucer: holds the ball, scores, then spits it back out. */
 export const SAUCER = { x: 470, y: 525, r: 16 };
@@ -106,3 +120,47 @@ export function playfieldPath(ctx: CanvasRenderingContext2D | Path2D) {
   ctx.lineTo(570, 1000);
   ctx.closePath();
 }
+
+/**
+ * The Stair: a ramp on the left. Its plastic entrance rises from the mouth, then a wire
+ * track climbs over the top of the table and comes down the right side into the right
+ * inlane. Points are x, y and height above the playfield, all in table units.
+ */
+export const RAMP = {
+  mouth: { x1: 97, x2: 143, y: 610 },
+  /** The plastic part ends here; the rest is wire. */
+  plasticEnd: 3,
+  path: [
+    [120, 610, 0],
+    [120, 540, 16],
+    [121, 480, 30],
+    [124, 420, 44],
+    [136, 340, 58],
+    [170, 262, 66],
+    [230, 222, 70],
+    [300, 212, 70],
+    [370, 230, 68],
+    [430, 280, 64],
+    [474, 360, 58],
+    [494, 450, 50],
+    [496, 540, 40],
+    [486, 630, 28],
+    [470, 700, 14],
+    [458, 760, 0],
+  ] as [number, number, number][],
+};
+
+/**
+ * The ramp's footprint on the playfield: its entrance walls, the sides of the plastic
+ * (too low to roll under), a pointed top so nothing rests on it, and the back of the
+ * slope inside the mouth, which stops a weak shot.
+ */
+export const RAMP_WALLS: Seg[] = [
+  seg(97, 652, 97, 420, 0.3),
+  seg(143, 652, 143, 420, 0.3),
+  seg(97, 420, 120, 398, 0.3),
+  seg(120, 398, 143, 420, 0.3),
+  seg(97, 588, 143, 588, 0.05),
+];
+/** The visible entrance rails in front of the plastic. */
+export const RAMP_ENTRANCE: Seg[] = [seg(97, 652, 97, 600), seg(143, 652, 143, 600)];

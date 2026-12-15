@@ -1,5 +1,5 @@
 import {
-  BALL_R, BELLS, DROPS, FLIPPERS, FLIPPER_LEN, GATE, LANES, LANE_REST_Y, LANE_X, POSTS, SAUCER, SLINGS, WALLS,
+  BALL_R, BELLS, DROPS, DROP_ANGLE, dropSeg, FLIPPERS, FLIPPER_LEN, GATE, LANES, LANE_REST_Y, LANE_X, POSTS, RAMP, RAMP_WALLS, SAUCER, SLINGS, WALLS,
   type Seg, type Vec,
 } from "./table";
 
@@ -23,6 +23,7 @@ export type GameEvent =
   | { kind: "mission"; started: boolean }
   | { kind: "extraBall" }
   | { kind: "orbit" }
+  | { kind: "ramp"; made: boolean }
   | { kind: "skill" }
   | { kind: "select"; i: number }
   | { kind: "missionFail" }
@@ -44,17 +45,56 @@ export type Ball = {
   saucerCooldown: number;
   /** Seconds since launch, so the plunger shot doesn't count as an orbit. */
   age: number;
+  /** Height above the playfield: only above zero on the ramp. */
+  z: number;
+  /** On the ramp: distance along its track and speed along it (negative rolls back). */
+  ramp: { s: number; v: number } | null;
 };
+
+/** The ramp track with the running length at each point. */
+const TRACK = (() => {
+  const pts = RAMP.path.map(([x, y, h]) => ({ x, y, h, s: 0 }));
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    b.s = a.s + Math.hypot(b.x - a.x, b.y - a.y, b.h - a.h);
+  }
+  return pts;
+})();
+const TRACK_LEN = TRACK[TRACK.length - 1].s;
+
+/** Where along the ramp a distance falls: position, height and the direction of travel. */
+export function trackAt(s: number) {
+  let i = 1;
+  while (i < TRACK.length - 1 && TRACK[i].s < s) i++;
+  const a = TRACK[i - 1];
+  const b = TRACK[i];
+  const len = b.s - a.s;
+  const t = Math.max(0, Math.min(1, (s - a.s) / len));
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    h: a.h + (b.h - a.h) * t,
+    dx: (b.x - a.x) / len,
+    dy: (b.y - a.y) / len,
+    dh: (b.h - a.h) / len,
+  };
+}
 
 export type Flipper = { x: number; y: number; side: 1 | -1; angle: number; omega: number; up: boolean };
 
 export const FLIP_REST = 0.52;
 export const FLIP_UP = -0.48;
-const FLIP_SPEED_UP = 26;
-const FLIP_SPEED_DOWN = 16;
-const GRAVITY = 1450;
+const FLIP_SPEED_UP = 34;
+const FLIP_SPEED_DOWN = 18;
+/** Gravity along a playfield tilted about 6.5 degrees, in table units (about a millimetre each). */
+const GRAVITY = 1100;
 const MAX_SPEED = 2600;
-const SUBSTEPS = 3;
+const SUBSTEPS = 4;
+/** Climbing the ramp works against real gravity, not just the table's slope. */
+const RAMP_GRAVITY = 5200;
+/** Rolling and wire friction on the ramp, per second. */
+const RAMP_DRAG = 0.35;
 export const BALLS_PER_GAME = 3;
 const BALL_SAVE = 7;
 /** How fast a slingshot fires the ball off its face, near the top speed. */
@@ -62,7 +102,7 @@ const SLING_KICK = 1500;
 
 export type Phase = "ready" | "play" | "over";
 
-export type MissionKind = "bells" | "lanes" | "gargoyles" | "slings" | "orbits" | "chapel";
+export type MissionKind = "bells" | "lanes" | "gargoyles" | "ramps" | "orbits" | "chapel";
 export type Mission = { name: string; kind: MissionKind; goal: number; reward: number; time: number; hint: string };
 
 /**
@@ -74,7 +114,7 @@ export const MISSION_TIERS: Mission[][] = [
   [
     { name: "Ring the Matins", kind: "bells", goal: 8, reward: 10_000, time: 45, hint: "Ring the bells" },
     { name: "Candle Rounds", kind: "lanes", goal: 3, reward: 10_000, time: 50, hint: "Roll through the top lanes" },
-    { name: "Sling Drill", kind: "slings", goal: 6, reward: 10_000, time: 40, hint: "Hit the slingshots" },
+    { name: "Climb the Stair", kind: "ramps", goal: 2, reward: 10_000, time: 50, hint: "Shoot the left ramp" },
   ],
   [
     { name: "Circle the Tower", kind: "orbits", goal: 2, reward: 25_000, time: 50, hint: "Loop the ball over the top" },
@@ -83,7 +123,7 @@ export const MISSION_TIERS: Mission[][] = [
   ],
   [
     { name: "Night Vigil", kind: "lanes", goal: 6, reward: 50_000, time: 60, hint: "Roll through the top lanes" },
-    { name: "Midnight Rounds", kind: "orbits", goal: 4, reward: 50_000, time: 60, hint: "Loop the ball over the top" },
+    { name: "Stair Runner", kind: "ramps", goal: 5, reward: 50_000, time: 60, hint: "Shoot the left ramp" },
     { name: "Chapel Pilgrim", kind: "chapel", goal: 3, reward: 50_000, time: 60, hint: "Shoot the chapel" },
   ],
 ];
@@ -110,6 +150,7 @@ export class Engine {
   drops = [false, false, false];
   jackpotLit = false;
   bellsRung = 0;
+  rampsMade = 0;
   ballBells = 0;
   ballSave = 0;
   /** How far the plunger is pulled, 0 to 1; pulling while true. */
@@ -146,6 +187,8 @@ export class Engine {
   private dropResetT = 0;
   private time = 0;
   private skillT = 0;
+  private saveGiven = false;
+  private chapelExtraGiven = false;
 
   /** The tier of missions on offer: a new one opens every third rank. */
   get tier() {
@@ -174,6 +217,8 @@ export class Engine {
     this.jackpotLit = false;
     this.ballBells = 0;
     this.ballSave = 0;
+    this.saveGiven = false;
+    this.chapelExtraGiven = false;
     this.chapelLevel = 0;
     this.chapelT = 0;
     this.tiltMeter = 0;
@@ -185,7 +230,7 @@ export class Engine {
   }
 
   private newLaneBall(): Ball {
-    return { x: LANE_X, y: LANE_REST_Y, vx: 0, vy: 0, onPlunger: true, held: 0, saucerCooldown: 0, age: 0 };
+    return { x: LANE_X, y: LANE_REST_Y, vx: 0, vy: 0, onPlunger: true, held: 0, saucerCooldown: 0, age: 0, z: 0, ramp: null };
   }
 
   private say(text: string, t = 1.8) {
@@ -286,9 +331,13 @@ export class Engine {
 
   private launch(ball: Ball, power: number) {
     ball.onPlunger = false;
-    ball.vy = -(1700 + 900 * power);
+    ball.vy = -(1500 + 800 * power);
     ball.vx = 0;
-    if (this.ballSave <= 0) this.ballSave = BALL_SAVE;
+    // One ball save per ball, from its first launch.
+    if (!this.saveGiven) {
+      this.saveGiven = true;
+      this.ballSave = BALL_SAVE;
+    }
     if (this.balls.length === 1 && ball.age === 0) this.skillLive = true;
     this.events.push({ kind: "launch" });
   }
@@ -360,6 +409,10 @@ export class Engine {
       b.vx = b.vy = 0;
       return;
     }
+    if (b.ramp) {
+      this.rideRamp(b, h);
+      return;
+    }
     if (b.held > 0) {
       b.held -= h;
       b.x = SAUCER.x;
@@ -396,6 +449,14 @@ export class Engine {
     }
 
     for (const s of WALLS) this.collideSeg(b, s, 0);
+    for (const s of RAMP_WALLS) this.collideSeg(b, s, 0);
+    // The ramp mouth: a ball going up through it fast enough rides up the ramp.
+    const m = RAMP.mouth;
+    if (py >= m.y && b.y < m.y && b.x > m.x1 && b.x < m.x2 && b.vy < -500) {
+      b.ramp = { s: 0, v: -b.vy };
+      b.vx = b.vy = 0;
+      return;
+    }
     this.collideSeg(b, GATE, 0);
     SLINGS.forEach((s, i) => {
       if (this.collideSeg(b, s, 0) > 25 && !this.tilted) {
@@ -408,10 +469,10 @@ export class Engine {
         this.slingFlash[i] = 0.15;
         this.add(10);
         this.events.push({ kind: "sling", i });
-        this.progress("slings");
+
       }
     });
-    for (const p of POSTS) this.collideCircle(b, p.x, p.y, p.r, 0.4);
+    for (const p of POSTS) this.collideCircle(b, p.x, p.y, p.r, 0.65); // rubber-ringed posts are lively
     BELLS.forEach((bell, i) => {
       if (this.collideCircle(b, bell.x, bell.y, bell.r, 0.2) > 0 && !this.tilted) {
         const dx = b.x - bell.x;
@@ -436,8 +497,9 @@ export class Engine {
     });
     DROPS.forEach((d, i) => {
       if (this.drops[i]) return;
-      const s: Seg = { a: { x: d.x, y: d.y - d.h / 2 }, b: { x: d.x, y: d.y + d.h / 2 }, e: 0.3 };
-      if (this.collideSeg(b, s, 0) > 60) {
+      // Only a hit on the front (the side facing the flippers) knocks a target down.
+      const front = (b.x - d.x) * -Math.sin(DROP_ANGLE) + (b.y - d.y) * Math.cos(DROP_ANGLE) > 0;
+      if (this.collideSeg(b, dropSeg(d), 0) > 60 && front) {
         this.drops[i] = true;
         this.add(500);
         this.events.push({ kind: "drop", i });
@@ -546,7 +608,8 @@ export class Engine {
         if (level === CHAPEL_AWARDS.length) {
           this.chapelLevel = 0;
           this.chapelT = 0;
-          if (!this.extraBallLit) {
+          if (!this.extraBallLit && !this.chapelExtraGiven) {
+            this.chapelExtraGiven = true;
             this.extraBallLit = true;
             this.say("Chapel level 4! Extra ball lit", 2.6);
           }
@@ -555,6 +618,48 @@ export class Engine {
         }
       }
     }
+  }
+
+  /** Carry a ball along the ramp track until it comes out the far end or rolls back out. */
+  private rideRamp(b: Ball, h: number) {
+    const r = b.ramp!;
+    const at = trackAt(r.s);
+    // Uphill costs speed, downhill gives it back; the table's own slope pulls toward the player.
+    r.v += (-RAMP_GRAVITY * at.dh + GRAVITY * at.dy) * h;
+    r.v -= r.v * RAMP_DRAG * h;
+    r.s += r.v * h;
+    const now = trackAt(Math.max(0, Math.min(TRACK_LEN, r.s)));
+    b.x = now.x;
+    b.y = now.y;
+    b.z = now.h;
+    if (r.s <= 0) {
+      // Too weak: it rolled back down and drops out of the mouth.
+      b.ramp = null;
+      b.z = 0;
+      b.x = (RAMP.mouth.x1 + RAMP.mouth.x2) / 2;
+      b.y = RAMP.mouth.y + 2;
+      b.vx = 0;
+      b.vy = Math.max(120, -r.v);
+      this.events.push({ kind: "ramp", made: false });
+      return;
+    }
+    if (r.s >= TRACK_LEN) {
+      b.ramp = null;
+      b.z = 0;
+      const v = Math.max(200, r.v);
+      b.vx = now.dx * v;
+      b.vy = now.dy * v;
+      this.rampMade();
+    }
+  }
+
+  private rampMade() {
+    if (this.tilted) return;
+    this.add(2000);
+    this.rampsMade++;
+    this.events.push({ kind: "ramp", made: true });
+    this.progress("ramps");
+    if (!this.message || this.message.t < 1) this.say(`The Stair: 2,000`);
   }
 
   /** Push a ball out of a segment and bounce it. Returns the speed it hit with, or 0. */
@@ -629,7 +734,9 @@ export class Engine {
     const rvy = b.vy - sy;
     const vn = rvx * nx + rvy * ny;
     if (vn >= 0) return;
-    const e = 0.3;
+    // A still flipper is a soft rubber pad that deadens the ball (so you can catch it);
+    // a swinging one throws it.
+    const e = Math.abs(f.omega) > 1 ? 0.35 : -vn < 400 ? 0.05 : 0.2;
     b.vx -= (1 + e) * vn * nx;
     b.vy -= (1 + e) * vn * ny;
   }
@@ -641,7 +748,7 @@ export class Engine {
       for (let j = i + 1; j < this.balls.length; j++) {
         const a = this.balls[i];
         const c = this.balls[j];
-        if (a.onPlunger || c.onPlunger || a.held > 0 || c.held > 0) continue;
+        if (a.onPlunger || c.onPlunger || a.held > 0 || c.held > 0 || a.ramp || c.ramp) continue;
         const dx = c.x - a.x;
         const dy = c.y - a.y;
         const d = Math.hypot(dx, dy);
