@@ -32,7 +32,7 @@ const F: Record<string, string> = {
   "-": "00000 00000 00000 01110 00000 00000 00000", "!": "00100 00100 00100 00100 00100 00000 00100",
   "=": "00000 00000 11111 00000 11111 00000 00000", "/": "00001 00001 00010 00100 01000 10000 10000",
 };
-const GLYPH: Record<string, number[]> = {};
+export const GLYPH: Record<string, number[]> = {};
 for (const k in F) GLYPH[k] = F[k].split(" ").map((r) => parseInt(r, 2));
 
 export type PanelState = {

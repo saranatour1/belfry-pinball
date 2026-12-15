@@ -4,6 +4,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useSignInWithUsernamePasskey } from "@convex-dev/auth/methods/username-passkey/react";
 import { isRateLimitError } from "@convex-dev/rate-limiter";
 import { api } from "../convex/_generated/api";
+import { Arcade } from "./arcade/Arcade";
 import { GameView } from "./game/Game";
 
 const GUEST_KEY = "belfry-guest"; // kept so earlier guests keep their scores
@@ -55,6 +56,8 @@ export default function App() {
   const guestKey = guest.key ?? undefined;
   const player = useQuery(api.users.player, isLoading ? "skip" : { guestKey });
   const [result, setResult] = useState<GameResult | null>(null);
+  // The visit starts in the arcade; walking up to the machine opens the table.
+  const [scene, setScene] = useState<"arcade" | "table">("arcade");
 
   // A guest who signs in with a passkey keeps their games: move them onto the account.
   useEffect(() => {
@@ -94,11 +97,17 @@ export default function App() {
 
   return (
     <>
+      {scene === "arcade" ? (
+        <Arcade onPlay={() => setScene("table")} />
+      ) : (
       <GameView
         onGameEnd={onGameEnd}
         afterGame={afterGame}
         menu={
           <>
+            <button type="button" onClick={() => setScene("arcade")}>
+              Leave the machine
+            </button>
             <button type="button" onClick={() => scoresRef.current?.showModal()}>
               High scores
             </button>
@@ -107,8 +116,8 @@ export default function App() {
             </button>
           </>
         }
-        board={<MiniBoard guestKey={guestKey} onOpen={() => scoresRef.current?.showModal()} />}
       />
+      )}
       <dialog ref={scoresRef} className="dialog" aria-labelledby="board-title">
         <CloseButton target={scoresRef} />
         {(isAuthenticated || player) && <PlayerBar player={player ?? null} guestKey={guestKey} />}

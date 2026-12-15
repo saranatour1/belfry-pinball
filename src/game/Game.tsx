@@ -13,9 +13,11 @@ const PLUNGE_KEYS = new Set(["Space", "ArrowDown", "Enter"]);
 const NUDGE_KEYS: Record<string, number> = { KeyX: -1, ArrowUp: 0, Period: 1 };
 
 // The lean of the table: how far it tips back, and how close the eye is.
-const TILT = 36;
+const TILT = 24;
 const EYE = 1.6;
-const SEEN = (Math.cos((TILT * Math.PI) / 180) * EYE) / (EYE + Math.sin((TILT * Math.PI) / 180));
+const STRETCH = 1;
+const SEEN = (Math.cos((TILT * Math.PI) / 180) * STRETCH * EYE) / (EYE + Math.sin((TILT * Math.PI) / 180) * STRETCH);
+/** The table is drawn small and shown with hard pixels, like a render from the 90s. */
 
 type Hud = { score: number; ball: number; phase: Phase; waiting: boolean; rank: number; message: string };
 
@@ -23,12 +25,10 @@ export function GameView({
   onGameEnd,
   afterGame,
   menu,
-  board,
 }: {
   onGameEnd: (game: { score: number; bells: number }) => void;
   afterGame: ReactNode;
   menu: ReactNode;
-  board: ReactNode;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -86,7 +86,7 @@ export function GameView({
       },
       () => {
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        view.resize((canvasRef.current!.clientWidth * dpr) / VIEW_W);
+        view.resize(Math.min(2.4, (canvasRef.current!.clientWidth * dpr) / VIEW_W));
         panel.resize((panelRef.current!.clientWidth * dpr) / PANEL_W);
         view.draw(engine);
         const idle = engine.phase === "attract" || engine.phase === "over";
@@ -258,7 +258,7 @@ export function GameView({
           <canvas
             ref={canvasRef}
             className="table"
-            style={{ width: box.w, height: box.h, marginLeft: -box.w / 2, transform: `rotateX(${TILT}deg)` }}
+            style={{ width: box.w, height: box.h, marginLeft: -box.w / 2, transform: `rotateX(${TILT}deg) scaleY(${STRETCH})` }}
             tabIndex={0}
             role="img"
             aria-label={`Pinball table. Score ${fmt.format(hud.score)}, ball ${ballShown} of ${BALLS_PER_GAME}.`}
@@ -303,7 +303,6 @@ export function GameView({
         </div>
         <aside className="panel" aria-label="Scoreboard">
           <canvas ref={panelRef} className="panel-canvas" style={{ aspectRatio: `${PANEL_W} / ${PANEL_H}` }} role="img" aria-label={`Score ${fmt.format(hud.score)}. ${hud.message}`} />
-          <div className="p-board">{board}</div>
         </aside>
       </main>
     </div>

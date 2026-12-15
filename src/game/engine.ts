@@ -954,6 +954,8 @@ export class Engine {
     const t = this.time;
     const fast = Math.floor(t * 8) % 2;
     const slow = Math.floor(t * 3) % 2;
+    /** A row of bulbs running towards its shot. */
+    const chase = (i: number) => ((i + Math.floor(t * 10)) % 3 === 0 ? 1 : 0.15);
     if (this.phase === "attract" || this.phase === "over") {
       const scene = Math.floor(t / 5) % 4;
       if (scene === 0) return Math.sin(l.y / 60 - t * 5) > 0.3 ? 1 : 0.05;
@@ -963,12 +965,17 @@ export class Engine {
     }
     if (this.tilted) return 0;
     if (this.flash > 0) return fast;
-    if (this.show > 0 && (l.id === "gi" || l.id.startsWith("seat"))) return Math.sin(l.y / 50 - t * 14) > 0 ? 1 : 0.1;
+    if (this.show > 0 && (l.id === "gi" || l.id[0] === "t" || l.id.startsWith("seat"))) return Math.sin(l.y / 50 - t * 14) > 0 ? 1 : 0.1;
     const id = l.id;
     const step = this.quest ? this.quest.def.steps[this.quest.step].shot : null;
     const offered = this.offered !== null;
     switch (id) {
       case "gi": return 0.8;
+      case "tOrbit": return step === "orbit" || step === "spin" ? chase(index) : this.spinnerLit > 0 ? 0.8 : 0.12;
+      case "tDrop": return step === "drop" || (!this.quest && !offered) ? chase(index) : 0.12;
+      case "tRamp": return offered || step === "ramp" || this.multiball ? chase(index) : this.rampDouble > 0 ? 0.8 : 0.12;
+      case "tCup": return offered || step === "cup" || this.extraLit || this.multiLit ? chase(index) : 0.12;
+      case "tBanner": return step === "banner" || step === "bumper" || step === "lane" ? chase(index) : 0.12;
       case "quest": return this.quest ? 1 : offered ? slow : 0;
       case "aOrbit": case "aOrbit2": return step === "orbit" || step === "spin" ? fast : this.spinnerLit > 0 ? 1 : 0;
       case "aDrop": return step === "drop" ? fast : !this.quest && !offered ? slow : 0;

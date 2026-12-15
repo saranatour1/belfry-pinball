@@ -262,6 +262,28 @@ function lamps(): Lamp[] {
   [0, 1, 2].forEach((i) => l.push({ id: "rampN" + i, x: 372 + i * 9, y: 548 - i * 26, shape: "dot", color: BLUE, size: 7 }));
   BUMPERS.forEach((b, i) => l.push({ id: "bumper" + i, x: b.x, y: b.y, shape: "dot", color: WHITE, size: 0 }));
   BUMPERS.forEach((b) => { for (let i = 0; i < 10; i++) l.push({ id: "gi", x: b.x + 36 * Math.cos((i / 10) * 6.283), y: b.y + 36 * Math.sin((i / 10) * 6.283), shape: "dot", color: i % 2 ? AMBER : RED, size: 3.6 }); });
+  // Rows of small bulbs leading up each shot, and a second ring round the Round Table.
+  const trail = (id: string, a: number[], b: number[], n: number, color: string) => {
+    for (let i = 0; i < n; i++) l.push({ id, x: a[0] + ((b[0] - a[0]) * i) / (n - 1), y: a[1] + ((b[1] - a[1]) * i) / (n - 1), shape: "dot", color, size: 4.2 });
+  };
+  trail("tOrbit", [176, 704], [98, 588], 6, GREEN);
+  trail("tDrop", [226, 640], [172, 500], 6, RED);
+  trail("tRamp", [286, 700], [300, 600], 5, BLUE);
+  trail("tRamp", [334, 706], [348, 606], 5, BLUE);
+  trail("tCup", [352, 640], [424, 420], 8, VIOLET);
+  trail("tBanner", [232, 470], [150, 330], 6, AMBER);
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    l.push({ id: "gi", x: RING.x + (RING.r + 33) * Math.cos(a), y: RING.y + (RING.r + 33) * Math.sin(a), shape: "dot", color: BLUE, size: 4.4 });
+  }
+  for (const f of [(x: number) => x, mx]) {
+    for (let i = 0; i < 3; i++) l.push({ id: "gi", x: f(74), y: 792 + i * 62 - (i === 1 ? 0 : 0), shape: "dot", color: i === 1 ? WHITE : AMBER, size: i === 1 ? 0 : 4 });
+    for (let i = 0; i < 5; i++) l.push({ id: "gi", x: f(196 - i * 6), y: 900 - i * 15, shape: "dot", color: AMBER, size: 3.6 });
+  }
+  for (let i = 0; i < 6; i++) l.push({ id: "gi", x: 470 - i * 3, y: 440 + i * 26, shape: "dot", color: i % 2 ? RED : AMBER, size: 4 });
+  for (let i = 0; i < 7; i++) l.push({ id: "gi", x: 508, y: 330 + i * 0 + 0, shape: "dot", color: WHITE, size: 0 });
+  for (let d = 30; d <= 66; d += 12) l.push({ id: "gi", x: onArch(196, d)[0], y: onArch(196, d)[1], shape: "dot", color: RED, size: 4.2 });
+  for (let d = 114; d <= 126; d += 12) l.push({ id: "gi", x: onArch(196, d)[0], y: onArch(196, d)[1], shape: "dot", color: RED, size: 0 });
   // General lighting: small bulbs along the arch and the lower walls, used by the light shows.
   for (let d = 196; d >= 110; d -= 14) l.push({ id: "gi", x: onArch(237, d)[0], y: onArch(237, d)[1], shape: "dot", color: WHITE, size: 5 });
   for (let d = 70; d >= 28; d -= 14) l.push({ id: "gi", x: onArch(237, d)[0], y: onArch(237, d)[1], shape: "dot", color: WHITE, size: 5 });

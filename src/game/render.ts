@@ -10,9 +10,9 @@ import { railPoint, RAIL_TOTAL } from "./engine.ts";
 const M = 46; // margin at the sides for the cabinet walls
 const MT = 78; // and at the top, for the back wall
 export const VIEW_W = T.W + 2 * M;
-export const VIEW_H = T.H + MT + 4;
+export const VIEW_H = T.H + 34 + MT; // the view stops just below the flippers
 /** How far up the screen a point at this height above the playfield appears: the tangent of the camera's lean. */
-const LIFT = 0.7;
+const LIFT = 0.42;
 /** Tall things also lean away from the middle of the table, as they do to an eye above its centre line. */
 const SPREAD = 0.0011;
 const CX = T.W / 2;
@@ -101,8 +101,11 @@ function plastic(c: CanvasRenderingContext2D, pts: number[][], h: number, top: s
   c.fillStyle = top;
   c.fill(p);
   c.lineJoin = "round";
-  c.strokeStyle = "rgba(255,255,255,0.35)";
-  c.lineWidth = 1.2;
+  c.strokeStyle = "#ff5a4a";
+  c.lineWidth = 2.4;
+  c.stroke(p);
+  c.strokeStyle = "rgba(255,255,255,0.5)";
+  c.lineWidth = 0.8;
   c.stroke(p);
   c.strokeStyle = trim;
   c.lineWidth = 2.2;
@@ -162,10 +165,16 @@ function label(c: CanvasRenderingContext2D, text: string, x: number, y: number, 
   c.save();
   c.translate(x, y);
   c.rotate(rad(rot));
-  c.font = `800 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  c.font = `italic 900 ${size}px "Arial Black", Impact, system-ui, sans-serif`;
   c.textAlign = "center";
   c.textBaseline = "middle";
   (c as unknown as { letterSpacing: string }).letterSpacing = spacing + "px";
+  if (size > 8) {
+    c.lineJoin = "round";
+    c.strokeStyle = "#1a0408";
+    c.lineWidth = size * 0.36;
+    c.strokeText(text, 0, 0);
+  }
   c.fillStyle = color;
   c.fillText(text, 0, 0);
   c.restore();
@@ -176,6 +185,7 @@ export class TableView {
   private base: HTMLCanvasElement;
   private over: HTMLCanvasElement;
   private scale = 1;
+  private labels: () => void = () => {};
   reducedMotion = false;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -218,26 +228,42 @@ export class TableView {
     frame.addColorStop(1, "#4b505c");
     void frame;
     // The floor of the cabinet outside the arch: dark timber.
-    c.fillStyle = "#2a150d";
-    c.fillRect(0, 0, T.W, T.H + 10);
+    c.fillStyle = "#0b0c12";
+    {
+      const well = new Path2D();
+      well.moveTo(4, T.H + 10);
+      well.lineTo(4, 270);
+      well.arc(T.ARCH.cx, T.ARCH.cy, T.ARCH.R + 8, Math.PI, 0);
+      well.lineTo(536, T.H + 10);
+      well.closePath();
+      c.fill(well);
+    }
 
     // The playfield.
     c.save();
     c.clip(floor);
     const g = c.createRadialGradient(T.MID, 700, 40, T.MID, 560, 640);
-    g.addColorStop(0, "#27357a");
-    g.addColorStop(0.35, "#18214f");
-    g.addColorStop(0.75, "#0d1230");
-    g.addColorStop(1, "#070917");
+    g.addColorStop(0, "#3a3f9a");
+    g.addColorStop(0.35, "#2a2a78");
+    g.addColorStop(0.75, "#1c1a54");
+    g.addColorStop(1, "#121036");
     c.fillStyle = g;
     c.fillRect(0, 0, T.W, T.H);
-    this.flagstones(c);
+    this.inlay(c);
     this.painting(c);
+    this.decals(c);
+    this.labels();
+    // Darken towards the walls and corners.
+    const vig = c.createRadialGradient(T.MID, 600, 230, T.MID, 600, 720);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.28)");
+    c.fillStyle = vig;
+    c.fillRect(0, 0, T.W, T.H);
     // Shooter lane: bare timber.
     const lane = c.createLinearGradient(492, 0, 528, 0);
-    lane.addColorStop(0, "#6b3a1c");
-    lane.addColorStop(0.5, "#9a5a2c");
-    lane.addColorStop(1, "#5c3018");
+    lane.addColorStop(0, "#23263a");
+    lane.addColorStop(0.5, "#3a3f5c");
+    lane.addColorStop(1, "#1c1e2e");
     c.fillStyle = lane;
     c.fillRect(492, 300, 36, T.H);
     c.fillStyle = "rgba(255,220,150,0.5)";
@@ -262,7 +288,7 @@ export class TableView {
 
     // Unlit lamps: dark jewels set into the playfield.
     T.LAMPS.forEach((l) => {
-      if (l.id.startsWith("bumper")) return;
+      if (l.id.startsWith("bumper") || l.size === 0) return;
       c.save();
       c.translate(l.x, l.y);
       lampShape(c, l);
@@ -344,54 +370,87 @@ export class TableView {
     wall.lineTo(4, 270);
     wall.arc(T.ARCH.cx, T.ARCH.cy, T.ARCH.R + 8, Math.PI, 0);
     wall.lineTo(536, T.H + 10);
+    wall.closePath();
     c.save();
     c.lineJoin = "round";
     extrude(c, CAB_H, (t) => {
       const v = 0.45 + 0.55 * t;
-      c.strokeStyle = `rgb(${Math.round(96 * v)},${Math.round(50 * v)},${Math.round(26 * v)})`;
+      c.strokeStyle = `rgb(${Math.round(58 * v)},${Math.round(60 * v)},${Math.round(68 * v)})`;
       c.lineWidth = 10;
       c.stroke(wall);
     }, () => {
       c.strokeStyle = "#2b2e38";
       c.lineWidth = 15;
       c.stroke(wall);
-      c.strokeStyle = "#a9afbd";
+      c.strokeStyle = "#565a66";
       c.lineWidth = 11;
       c.stroke(wall);
-      c.strokeStyle = "#f4f6fa";
-      c.lineWidth = 2;
+      c.strokeStyle = "#8b909e";
+      c.lineWidth = 1.5;
       c.translate(-2.5, -2.5);
       c.stroke(wall);
     });
     c.restore();
   }
 
-  /** Faint flagstone joints, so the dark field is not flat. */
-  private flagstones(c: CanvasRenderingContext2D) {
+  /** A clean inlaid floor: a faint diamond lattice, soft light veins and a few stars. */
+  private inlay(c: CanvasRenderingContext2D) {
     const r = rng(42);
-    c.strokeStyle = "rgba(120,150,255,0.10)";
+    c.save();
     c.lineWidth = 1;
-    const step = 58;
-    for (let y = 0; y < T.H; y += step) {
-      for (let x = 0; x < T.W; x += step) {
-        const ox = x + r() * 30;
-        const oy = y + r() * 30;
-        c.beginPath();
-        c.moveTo(ox, oy);
-        c.lineTo(ox + step * (0.6 + r() * 0.6), oy + r() * 20 - 10);
-        c.moveTo(ox, oy);
-        c.lineTo(ox + r() * 20 - 10, oy + step * (0.6 + r() * 0.6));
-        c.stroke();
+    c.strokeStyle = "rgba(150,170,255,0.07)";
+    c.beginPath();
+    for (let k = -T.H; k < T.W + T.H; k += 54) {
+      c.moveTo(k, 0);
+      c.lineTo(k + T.H * 0.6, T.H);
+      c.moveTo(k, 0);
+      c.lineTo(k - T.H * 0.6, T.H);
+    }
+    c.stroke();
+    // Veins of light running out from the round table.
+    c.lineCap = "round";
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + r() * 0.3;
+      let x = T.RING.x + Math.cos(a) * (T.RING.r + 24);
+      let y = T.RING.y + Math.sin(a) * (T.RING.r + 24);
+      let dir = a;
+      c.beginPath();
+      c.moveTo(x, y);
+      const n = 7 + Math.floor(r() * 6);
+      for (let j = 0; j < n; j++) {
+        dir += (r() - 0.5) * 0.9;
+        x += Math.cos(dir) * (22 + r() * 22);
+        y += Math.sin(dir) * (22 + r() * 22);
+        c.lineTo(x, y);
       }
+      c.strokeStyle = "rgba(90,200,255,0.10)";
+      c.lineWidth = 5;
+      c.stroke();
+      c.strokeStyle = "rgba(170,235,255,0.30)";
+      c.lineWidth = 1.2;
+      c.stroke();
     }
-    for (let i = 0; i < 900; i++) {
-      c.fillStyle = `rgba(${r() > 0.5 ? "255,255,255" : "0,0,0"},${0.03 + r() * 0.05})`;
-      c.fillRect(r() * T.W, r() * T.H, 1.4, 1.4);
+    for (let i = 0; i < 160; i++) {
+      const x = r() * T.W;
+      const y = r() * T.H;
+      c.fillStyle = `rgba(220,230,255,${0.15 + r() * 0.5})`;
+      c.beginPath();
+      c.arc(x, y, 0.5 + r() * 1.1, 0, 7);
+      c.fill();
     }
+    c.restore();
   }
 
   /** The art printed on the playfield. */
   private painting(c: CanvasRenderingContext2D) {
+    // Warm pools of light, as if lamps sat under the glass.
+    for (const [gx, gy, gr, col] of [[430, 250, 120, "255,120,90"], [120, 720, 110, "120,90,255"], [396, 720, 110, "120,90,255"], [T.MID, 520, 150, "60,120,255"], [450, 620, 90, "255,150,60"]] as [number, number, number, string][]) {
+      const glow = c.createRadialGradient(gx, gy, 4, gx, gy, gr);
+      glow.addColorStop(0, `rgba(${col},0.34)`);
+      glow.addColorStop(1, `rgba(${col},0)`);
+      c.fillStyle = glow;
+      c.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
+    }
     // Sunburst between the flippers.
     c.save();
     c.translate(T.MID, 1030);
@@ -403,7 +462,7 @@ export class TableView {
       const g = c.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
       g.addColorStop(0, long ? "#ffd75e" : "#ff7a3c");
       g.addColorStop(0.6, long ? "#e0672a" : "#b3202a");
-      g.addColorStop(1, "rgba(120,20,60,0.25)");
+      g.addColorStop(1, "rgba(150,30,70,0.6)");
       c.fillStyle = g;
       c.beginPath();
       c.moveTo(Math.cos(a - w) * 22, Math.sin(a - w) * 22);
@@ -482,16 +541,97 @@ export class TableView {
       c.fillStyle = color;
       c.fill(poly(pts));
     };
-    strip([[14, 270], [52, 270], [52, 430], [108, 556], [78, 596], [14, 430]], "rgba(60,200,120,0.16)");
-    strip([[296, 556], [340, 566], [322, 660], [288, 652]], "rgba(77,184,255,0.18)");
-    strip([[436, 392], [470, 400], [416, 560], [380, 548]], "rgba(196,123,255,0.16)");
-    label(c, "ORBIT", 140, 668, 12, "#7df0a8", -32, 3);
-    label(c, "QUESTS", 206, 596, 11, "#ff8f84", -22, 3);
-    label(c, "RAMP", 332, 664, 12, "#8fd2ff", 12, 3);
-    label(c, "DUNGEON", 388, 566, 11, "#dcb0ff", 20, 2);
-    label(c, "BANNERS", 186, 388, 10, "#ffd27a", -47, 2);
-    label(c, "THE ROUND TABLE", T.RING.x, T.RING.y + T.RING.r + 34, 9, "#f0c14b", 0, 3);
-    label(c, "BONUS", T.MID, 646, 9, "#fff3d6", 0, 4);
+    strip([[14, 270], [52, 270], [52, 430], [108, 556], [78, 596], [14, 430]], "rgba(60,200,120,0.22)");
+
+    this.labels = () => {
+      label(c, "ORBIT", 150, 686, 15, "#7df0a8", -34, 1);
+      label(c, "QUESTS", 250, 600, 13, "#ff8f84", 66, 1);
+      label(c, "RAMP", 340, 668, 15, "#8fd2ff", 7, 1);
+      label(c, "DUNGEON", 372, 610, 13, "#dcb0ff", -73, 1);
+      label(c, "BANNERS", 204, 424, 12, "#ffd27a", 60, 1);
+      label(c, "THE ROUND TABLE", T.RING.x, T.RING.y + T.RING.r + 50, 11, "#f0c14b", 0, 1);
+      label(c, "BONUS", T.MID, 646, 11, "#fff3d6", 0, 3);
+    };
+  }
+
+  /** Painted bands that fan out from the flippers to each shot, studs, torches and small print. */
+  private decals(c: CanvasRenderingContext2D) {
+    const band = (from: number[], to: number[], w0: number, w1: number, fill: string, edge: string) => {
+      const dx = to[0] - from[0];
+      const dy = to[1] - from[1];
+      const l = Math.hypot(dx, dy);
+      const nx = -dy / l;
+      const ny = dx / l;
+      const p = poly([[from[0] + nx * w0, from[1] + ny * w0], [to[0] + nx * w1, to[1] + ny * w1], [to[0] - nx * w1, to[1] - ny * w1], [from[0] - nx * w0, from[1] - ny * w0]]);
+      c.fillStyle = fill;
+      c.fill(p);
+      c.strokeStyle = edge;
+      c.lineWidth = 1.6;
+      c.stroke(p);
+      // Chevrons marching up the band.
+      c.strokeStyle = edge;
+      c.lineWidth = 2.2;
+      for (let s = 0.12; s < 0.95; s += 0.11) {
+        const x = from[0] + dx * s;
+        const y = from[1] + dy * s;
+        const w = (w0 + (w1 - w0) * s) * 0.7;
+        c.beginPath();
+        c.moveTo(x + nx * w, y + ny * w);
+        c.lineTo(x + (dx / l) * 9, y + (dy / l) * 9);
+        c.lineTo(x - nx * w, y - ny * w);
+        c.stroke();
+      }
+    };
+    band([186, 716], [90, 572], 16, 20, "rgba(20,110,60,0.55)", "#58e08c");
+    band([236, 652], [156, 468], 14, 30, "rgba(130,20,34,0.55)", "#ff6a5c");
+    band([310, 716], [326, 580], 16, 22, "rgba(20,70,160,0.6)", "#6cc4ff");
+    band([356, 656], [436, 400], 12, 20, "rgba(84,30,130,0.6)", "#cf93ff");
+    band([240, 486], [140, 316], 10, 22, "rgba(140,90,10,0.5)", "#ffc64d");
+    // Studs along the walls and round the lower playfield.
+    const stud = (x: number, y: number, rr = 3) => {
+      const g = c.createRadialGradient(x - 1, y - 1, 0.2, x, y, rr);
+      g.addColorStop(0, "#fff");
+      g.addColorStop(0.5, "#9aa0b0");
+      g.addColorStop(1, "#22242c");
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(x, y, rr, 0, 7);
+      c.fill();
+    };
+    for (let y = 300; y < 420; y += 24) { stud(24, y); stud(42, y); }
+    for (let y = 440; y < 760; y += 32) stud(480, y);
+    for (let x = 180; x <= 330; x += 30) stud(x, 1004, 2.4);
+    // Torches: a bracket and a flame.
+    for (const [x, y] of [[150, 220], [392, 220], [120, 760], [mx(120), 760], [226, 470], [300, 380]]) {
+      c.fillStyle = "#5a3a1c";
+      c.fillRect(x - 2, y, 4, 14);
+      const f = c.createRadialGradient(x, y - 4, 1, x, y - 6, 12);
+      f.addColorStop(0, "#fff6c4");
+      f.addColorStop(0.4, "#ffb02e");
+      f.addColorStop(1, "rgba(255,80,20,0)");
+      c.fillStyle = f;
+      c.beginPath();
+      c.ellipse(x, y - 6, 8, 13, 0, 0, 7);
+      c.fill();
+    }
+    // Chequered edging beside the inlanes and along the top lanes.
+    for (const f of [(x: number) => x, mx]) {
+      for (let i = 0; i < 9; i++) {
+        c.fillStyle = i % 2 ? "#f0c14b" : "#7c1626";
+        c.fillRect(f(60) - 4, 792 + i * 9, 8, 9);
+      }
+    }
+    for (let i = 0; i < 16; i++) {
+      c.fillStyle = i % 2 ? "#f0c14b" : "#7c1626";
+      c.fillRect(202 + i * 8.6, 184, 8.6, 6);
+    }
+    label(c, "SKILL", 270, 100, 11, "#ffd75e", 0, 2);
+    label(c, "SPINNER", 33, 420, 7, "#7df0a8", 90, 1);
+    label(c, "RESCUE", 32, 900, 7, "#ff8f84", 90, 1);
+    label(c, "RESCUE", mx(32), 900, 7, "#ff8f84", -90, 1);
+    label(c, "1500", 74, 862, 7, "#8fd2ff", 0, 0);
+    label(c, "1500", mx(74), 862, 7, "#8fd2ff", 0, 0);
+    label(c, "25,000", 270, 204, 8, "#fff3d6", 0, 1);
   }
 
   /** Shields and trim on top of the plastics. */
@@ -608,6 +748,18 @@ export class TableView {
       c.ellipse(tx, ty, 13, 10, 0, Math.PI, 0);
       c.stroke();
     }
+    // A soft reflection across the glass.
+    c.save();
+    c.clip(floorPath());
+    const sheen = c.createLinearGradient(0, 200, T.W, 620);
+    sheen.addColorStop(0.3, "rgba(255,255,255,0)");
+    sheen.addColorStop(0.46, "rgba(255,255,255,0.07)");
+    sheen.addColorStop(0.5, "rgba(255,255,255,0.02)");
+    sheen.addColorStop(0.56, "rgba(255,255,255,0.05)");
+    sheen.addColorStop(0.7, "rgba(255,255,255,0)");
+    c.fillStyle = sheen;
+    c.fillRect(0, 0, T.W, T.H);
+    c.restore();
   }
 
   // ---- every frame ----------------------------------------------------------------------------------
@@ -623,7 +775,7 @@ export class TableView {
 
     // Lamps.
     T.LAMPS.forEach((l, i) => {
-      if (l.id.startsWith("bumper")) return;
+      if (l.id.startsWith("bumper") || l.size === 0) return;
       const b = e.lamp(l, i);
       if (b <= 0.06) return;
       c.save();
