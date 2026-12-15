@@ -2,7 +2,7 @@
 
 An original 3D pinball table in the browser, laid out like the desktop pinball games of the late 90s: a tilted table on the left and a scoreboard on the right with the ball number, score, a message box and a mission box.
 
-The table has a left orbit with a spinner, a wire ramp that returns to the right flipper, a dock lane on the right, three bumpers under four top lanes, three mission drop targets, a target bank on each side, slingshots, and a kickback in each outlane. Hit a mission target to choose a mission, shoot the ramp or the dock to accept it, and finish missions to climb nine ranks. The name lives in `src/title.ts` until the game gets a real one.
+The table has a left orbit with a spinner, a wire ramp that returns to the right flipper, a dock lane on the right, three bumpers under four top lanes, a two-bumper pocket in the upper left that a firm launch drops into, three mission drop targets, a target bank on each side, slingshots, and a kickback in each outlane. Hit a mission target to choose a mission, shoot the ramp or the dock to accept it, and finish missions to climb nine ranks. The name lives in `src/title.ts` until the game gets a real one.
 
 - `src/game/table.ts` is the table. Physics and the 3D view are both built from it.
 - `src/game/engine.ts` is the physics and the rules. It has no browser code, so `tools/sim.ts` can play it headless.

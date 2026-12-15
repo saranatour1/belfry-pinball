@@ -94,7 +94,7 @@ export function paintField(ctx: CanvasRenderingContext2D, scale: number) {
       ctx.restore();
     }
   };
-  planet(128, 640, 34, "#ffc46b", "#b0452f", true);
+  planet(104, 610, 28, "#ffc46b", "#b0452f", true);
   planet(408, 690, 17, "#e9f3ff", "#6f7fb5", false);
 
   // The centre dial: rank progress around the rim.
@@ -236,8 +236,9 @@ export function paintField(ctx: CanvasRenderingContext2D, scale: number) {
   label("MISSION TARGETS", (drops[0].ax + drops[2].bx) / 2, 482, 0, "#ffb0d2", 9);
   label("KICKBACK", 41, 800, -90, "#ffe98a", 8);
   label("KICKBACK", 2 * MID - 41, 800, 90, "#ffe98a", 8);
-  label("BONUS", MID, 738, 0, "#ffc09a", 9);
+  label("BONUS", MID, 563, 0, "#ffc09a", 9);
   label("SHOOT AGAIN", MID, 948, 0, "#9dffb0", 8);
+  label("NEBULA", 96, 326, -11, "#c9ffb0", 9);
   label("LAUNCH", 517.5, 640, -90, "rgba(255,255,255,0.6)", 10);
 
   // Lamp housings: a dark ring under every lamp, with its letter where it has one.
@@ -326,7 +327,6 @@ export function paintPlastics(ctx: CanvasRenderingContext2D, scale: number) {
     ctx.fillText(text, 0, 0);
     ctx.restore();
   };
-  word("ORBIT", 104, 250, -68, 24);
   word("COMET RUN", 110, 400, -90, 13);
   word("DOCK", 428, 250, 80, 24);
   word("TARGETS", 418, 400, 76, 12);

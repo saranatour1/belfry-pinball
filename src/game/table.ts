@@ -18,7 +18,7 @@ export type Wall = { pts: [number, number][]; t: number; e: number; kind: WallKi
 /** A curved wall: part of a circle from angle a0 to a1 (radians, a0 < a1, y down). */
 export type Arc = { cx: number; cy: number; r: number; a0: number; a1: number; t: number; e: number; kind: WallKind; h: number };
 export type Post = { x: number; y: number; r: number; e: number };
-export type Bumper = { x: number; y: number; r: number };
+export type Bumper = { x: number; y: number; r: number; kick?: number };
 /** A slingshot: the ball is kicked off the face a-b; the other two sides are plain walls. */
 export type Sling = { a: [number, number]; b: [number, number]; c: [number, number]; nx: number; ny: number };
 /** A target is a short plate; `n` points out of its face. */
@@ -31,9 +31,9 @@ const deg = (d: number) => (d * Math.PI) / 180;
 const onArch = (r: number, d: number): [number, number] => [ARCH.cx + r * Math.cos(deg(d)), ARCH.cy + r * Math.sin(deg(d))];
 
 /** The open stretch at the top of the inner arc, where the ball drops into the top lanes. */
-const OPEN_L = 235;
+const OPEN_L = 213;
 const OPEN_R = 305;
-const [lx, ly] = onArch(ARCH.inner, OPEN_L); // about (152, 87)
+
 const [rx, ry] = onArch(ARCH.inner, OPEN_R); // about (408, 87)
 
 export const arcs: Arc[] = [
@@ -43,6 +43,9 @@ export const arcs: Arc[] = [
   { cx: ARCH.cx, cy: ARCH.cy, r: ARCH.inner, a0: deg(180), a1: deg(OPEN_L), t: 3, e: 0.35, kind: "guide", h: 26 },
   { cx: ARCH.cx, cy: ARCH.cy, r: ARCH.inner, a0: deg(OPEN_R), a1: deg(360), t: 3, e: 0.35, kind: "guide", h: 26 },
 ];
+
+/** The bumper pocket in the upper left. */
+export const POCKET = { top: 135, door0: 300, door1: 362 };
 
 /** Flipper pivots and the lower playfield mirror around this line. */
 export const MID = 258;
@@ -56,10 +59,14 @@ export const walls: Wall[] = [
   { pts: [[496, 1012], [496, 270]], t: 3, e: 0.4, kind: "rail", h: 30 },
   { pts: [[496, 968], [540, 968]], t: 3, e: 0.1, kind: "stop", h: 10 },
 
-  // Left block: inside of the orbit, the left target face and both ramp rails. The ramp
-  // climbs over the block, so the block is solid from the top lanes down to the ramp mouth.
-  { pts: [[lx, ly], [156, 190], [200, 300], [200, 420], [214, 455]], t: 3, e: 0.45, kind: "block", h: 26 },
-  { pts: [[200, 345], [140, 345], [140, 420], [128, 450], [93, 506], [88, 503], [64, 440], [64, 270]], t: 3, e: 0.45, kind: "block", h: 26 },
+  // The pocket: an upper-left room with its own bumpers. A ball coming over the top with
+  // speed drops in through the gap above the wall stub, and leaves by the door in its
+  // bottom-left corner, which opens onto the orbit lane.
+  { pts: [[156, POCKET.top], [156, 190], [200, 300], [200, 420], [214, 455]], t: 3, e: 0.45, kind: "block", h: 26 },
+  { pts: [[200, 336], [64, POCKET.door1]], t: 3, e: 0.3, kind: "block", h: 26 },
+  { pts: [[64, 270], [64, POCKET.door0]], t: 3, e: 0.45, kind: "block", h: 26 },
+  // Left block below the pocket: the left target face and both ramp rails.
+  { pts: [[140, 348], [140, 420], [128, 450], [93, 506], [88, 503], [64, 440], [64, POCKET.door1]], t: 3, e: 0.45, kind: "block", h: 26 },
 
   // Right block: right target face, the dock lane and its cup.
   {
@@ -68,7 +75,7 @@ export const walls: Wall[] = [
   },
 
   // A small roof behind the drop targets, so nothing can sit on top of the bank.
-  { pts: [[255, 428], [300, 410], [345, 428]], t: 3, e: 0.5, kind: "guide", h: 22 },
+  { pts: [[255, 428], [300, 410], [345, 428], [255, 428]], t: 3, e: 0.5, kind: "guide", h: 22 },
 
   // Top lane guides.
   { pts: [[216, 118], [216, 188]], t: 7, e: 0.5, kind: "guide", h: 24 },
@@ -81,8 +88,8 @@ export const walls: Wall[] = [
   { pts: [[mx(61), 772], [mx(61), 858], [mx(160), 893]], t: 3, e: 0.3, kind: "guide", h: 24 },
   // A bump on each side wall. Balls sliding down the wall are turned in towards the
   // slingshot, and a ball fired up the outlane by the kicker is thrown back across the table.
-  { pts: [[20, 650], [50, 705], [20, 738]], t: 3, e: 0.45, kind: "guide", h: 24 },
-  { pts: [[496, 650], [mx(50), 705], [496, 738]], t: 3, e: 0.45, kind: "guide", h: 24 },
+  { pts: [[20, 650], [44, 700], [20, 738]], t: 3, e: 0.45, kind: "guide", h: 24 },
+  { pts: [[496, 650], [mx(44), 700], [496, 738]], t: 3, e: 0.45, kind: "guide", h: 24 },
   // Under the flippers: both sides slope to the drain.
   { pts: [[20, 935], [218, 1012]], t: 3, e: 0.2, kind: "rail", h: 20 },
   { pts: [[496, 935], [mx(218), 1012]], t: 3, e: 0.2, kind: "rail", h: 20 },
@@ -118,12 +125,18 @@ export const posts: Post[] = [
   { x: 214, y: 455, r: 5, e: 0.6 },
   { x: 128, y: 450, r: 5, e: 0.6 },
   { x: 386, y: 400, r: 5, e: 0.6 },
+  // Pocket: the top of the wall stub and both sides of the door.
+  { x: 156, y: POCKET.top, r: 5, e: 0.6 },
+  { x: 64, y: POCKET.door0, r: 5, e: 0.6 },
 ];
 
 export const bumpers: Bumper[] = [
   { x: 256, y: 272, r: 24 },
   { x: 344, y: 272, r: 24 },
   { x: 300, y: 348, r: 24 },
+  // The pocket's own group.
+  { x: 146, y: 222, r: 16, kick: 0.55 },
+  { x: 120, y: 292, r: 16, kick: 0.55 },
 ];
 
 function plate(ax: number, ay: number, bx: number, by: number, towards: [number, number], bank: Target["bank"], i: number): Target {
@@ -231,7 +244,7 @@ const ring = (n: number, cx: number, cy: number, r: number, id: string, color: s
     return { id: `${id}${i}`, x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), shape: "dot" as const, color, size: 8 };
   });
 
-export const RING = { x: MID, y: 620, r: 78, n: 12 };
+export const RING = { x: MID, y: 700, r: 78, n: 12 };
 export const lamps: Lamp[] = [
   ...TOP_LANES.map((x, i) => ({ id: `top${i}`, x, y: 208, shape: "dot" as const, color: "#ffd24a", size: 9, label: "STAR"[i] })),
   ...ring(RING.n, RING.x, RING.y, RING.r, "prog", "#4ff0c8"),
@@ -257,7 +270,7 @@ export const lamps: Lamp[] = [
   { id: "kickR", x: mx(41), y: 872, shape: "arrow", color: "#ffe14a", rot: 0, size: 11 },
   { id: "inL", x: 81, y: 826, shape: "dot", color: "#58c8ff", size: 7 },
   { id: "inR", x: mx(81), y: 826, shape: "dot", color: "#58c8ff", size: 7 },
-  ...[2, 3, 4, 5].map((m, i) => ({ id: `x${m}`, x: MID - 63 + i * 42, y: 760, shape: "dot" as const, color: "#ff8a3a", size: 10, label: `${m}X` })),
+  ...[2, 3, 4, 5].map((m, i) => ({ id: `x${m}`, x: MID - 63 + i * 42, y: 585, shape: "dot" as const, color: "#ff8a3a", size: 10, label: `${m}X` })),
   { id: "save", x: MID, y: 968, shape: "dot", color: "#58ff7a", size: 11 },
 ];
 
@@ -266,7 +279,7 @@ function arcPts(r: number, d0: number, d1: number, n = 14): [number, number][] {
 }
 /** The two solid blocks as closed outlines, for the view to cap with plastics. */
 export const blocks: [number, number][][] = [
-  [[156, 190], [200, 300], [200, 345], [140, 345], [140, 420], [128, 450], [93, 506], [88, 503], [64, 440], [64, 270], ...arcPts(ARCH.inner, 180, OPEN_L)],
+  [[200, 336], [200, 345], [140, 345], [140, 420], [128, 450], [93, 506], [88, 503], [64, 440], [64, POCKET.door1]],
   [...arcPts(ARCH.inner, OPEN_R, 360), [496, 276], [489, 264], [455, 264], [448, 276], [448, 430], [425, 487], [420, 488], [386, 400], [404, 190]],
 ];
 /** The ramp's floor: a ball in the mouth climbs from the table up to the wire. */

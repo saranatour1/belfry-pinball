@@ -133,7 +133,7 @@ export class Sound {
         // Pop bumper: a hard thump with an electronic zap on top.
         this.tone(150, 0.09, "sine", 0.5, 50);
         this.hit(1600, 0.04, 0.35, "bandpass", 0, 2);
-        this.tone([880, 990, 1175][e.i], 0.09, "square", 0.08, [440, 495, 587][e.i], 0.01);
+        this.tone([880, 990, 1175, 1320, 1480][e.i % 5], 0.09, "square", 0.08, [440, 495, 587, 660, 740][e.i % 5], 0.01);
         break;
       case "sling":
         this.hit(3000, 0.05, 0.45, "highpass");

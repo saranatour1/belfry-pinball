@@ -95,6 +95,8 @@ const SUB = 4; // physics substeps per step; the loop steps 240 times a second
 const MAX_V = 3100;
 const FLIP_UP = 31; // rad/s
 const FLIP_DOWN = 17;
+/** The left gate is a dead stop, so a fast ball drops off it into the pocket. */
+const GATE_BOUNCE = [1.02, 1.25];
 const BUMPER_KICK = 880;
 const SLING_KICK = 1150;
 const WIRE_G = 5600;
@@ -121,7 +123,7 @@ export class Engine {
   ballNo = 1;
   extraBalls = 0;
   flippers = FLIPPERS.map((f) => ({ angle: f.rest, w: 0, on: false }));
-  bumperFlash = [0, 0, 0];
+  bumperFlash: number[] = bumpers.map(() => 0);
   bumperHits = 0;
   bumperLevel = 0;
   slingFlash = [0, 0];
@@ -312,7 +314,7 @@ export class Engine {
   }
 
   private timers(dt: number) {
-    for (let i = 0; i < 3; i++) this.bumperFlash[i] = Math.max(0, this.bumperFlash[i] - dt);
+    for (let i = 0; i < bumpers.length; i++) this.bumperFlash[i] = Math.max(0, this.bumperFlash[i] - dt);
     for (let i = 0; i < 2; i++) {
       this.slingFlash[i] = Math.max(0, this.slingFlash[i] - dt);
       this.kickFlash[i] = Math.max(0, this.kickFlash[i] - dt);
@@ -581,9 +583,10 @@ export class Engine {
       const hit = this.bounce(b, bp.x, bp.y, BALL_R + bp.r, 0.6);
       if (hit < 0) continue;
       const out = b.vx * this.nx + b.vy * this.ny;
-      if (out < BUMPER_KICK) {
-        b.vx += (BUMPER_KICK - out) * this.nx;
-        b.vy += (BUMPER_KICK - out) * this.ny;
+      const kick = BUMPER_KICK * (bp.kick ?? 1);
+      if (out < kick) {
+        b.vx += (kick - out) * this.nx;
+        b.vy += (kick - out) * this.ny;
       }
       if (this.bumperFlash[i] < 0.12) {
         this.bumperFlash[i] = 0.2;
@@ -668,8 +671,8 @@ export class Engine {
         b.y += (BALL_R - d) * g.dy;
         b.gateSide[i] = BALL_R;
         if (vn < 0) {
-          b.vx -= 1.25 * vn * g.dx;
-          b.vy -= 1.25 * vn * g.dy;
+          b.vx -= GATE_BOUNCE[i] * vn * g.dx;
+          b.vy -= GATE_BOUNCE[i] * vn * g.dy;
           if (vn < -200) {
             this.gateSwing[i] = 1;
             this.emit({ kind: "gate" });

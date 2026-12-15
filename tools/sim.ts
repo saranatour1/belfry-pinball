@@ -15,7 +15,7 @@ function trace(pts: number[][], c: string) {
 function ready(seed = 1) {
   const g = new Engine(seed);
   g.start();
-  for (let i = 0; i < 400 && !g.onPlunger; i++) g.step(DT);
+  for (let i = 0; i < 2000 && !g.onPlunger; i++) g.step(DT);
   g.events.length = 0;
   return g;
 }

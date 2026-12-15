@@ -205,6 +205,9 @@ function HowTo() {
           <strong>STAR lanes.</strong> Light all four top lanes to raise the end-of-ball bonus multiplier and upgrade the bumpers. The flippers move the lit lanes sideways.
         </li>
         <li>
+          <strong>Nebula pocket.</strong> A firm launch carries the ball over the top into the pocket in the upper left. It rattles between two bumpers there and rolls out into the orbit lane. A soft launch drops into the STAR lanes instead.
+        </li>
+        <li>
           <strong>Skill shot.</strong> When a ball is launched, one top lane flashes. Judge the plunger so the ball drops through it for 20,000.
         </li>
         <li>

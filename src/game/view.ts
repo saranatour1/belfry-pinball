@@ -199,11 +199,11 @@ export class TableView {
     add(mergeGeometries(caps)!, new THREE.MeshPhysicalMaterial({ color: 0xffd24a, roughness: 0.3, clearcoat: 1, emissive: 0xffb000, emissiveIntensity: 0.25 }));
 
     // Bumpers.
-    const bumperColors = [0xff4f9a, 0x38d6ff, 0xffc23a];
+    const bumperColors = [0xff4f9a, 0x38d6ff, 0xffc23a, 0x7dff6a, 0xb68cff];
     bumpers.forEach((b, i) => {
       add(cyl(b.x, b.y, b.r - 6, 20, 0, 28), new THREE.MeshStandardMaterial({ color: 0xf4f2ea, roughness: 0.35 }));
       const ring = add(cyl(b.x, b.y, b.r + 1, 4, 9, 32), steel());
-      const mat = new THREE.MeshStandardMaterial({ color: bumperColors[i], roughness: 0.25, metalness: 0.1, emissive: bumperColors[i], emissiveIntensity: 0.35 });
+      const mat = new THREE.MeshStandardMaterial({ color: bumperColors[i % bumperColors.length], roughness: 0.25, metalness: 0.1, emissive: bumperColors[i % bumperColors.length], emissiveIntensity: 0.35 });
       const capGeo = new THREE.CylinderGeometry(b.r - 1, b.r + 2, 10, 32);
       const dome = new THREE.SphereGeometry(b.r - 1, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2);
       dome.scale(1, 0.32, 1);
