@@ -1,13 +1,12 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useSignInWithUsernamePasskey } from "@convex-dev/auth/methods/username-passkey/react";
 import { isRateLimitError } from "@convex-dev/rate-limiter";
 import { api } from "../convex/_generated/api";
 import { GameView } from "./game/Game";
-import { GAME_TITLE } from "./title";
 
-const GUEST_KEY = "belfry-guest";
+const GUEST_KEY = "belfry-guest"; // kept so earlier guests keep their scores
 const fmt = new Intl.NumberFormat();
 
 function load(key: string) {
@@ -90,89 +89,132 @@ export default function App() {
       </p>
     );
 
+  const scoresRef = useRef<HTMLDialogElement>(null);
+  const helpRef = useRef<HTMLDialogElement>(null);
+
   return (
-    <div className="shell">
-      <GameView onGameEnd={onGameEnd} afterGame={afterGame} />
-      <aside className="side">
-        <header className="brand">
-          <BellMark />
-          <div>
-            <h1>{GAME_TITLE}</h1>
-            <p className="muted">Working title. Three balls, one high score board.</p>
-          </div>
-        </header>
-        <HowTo />
+    <>
+      <GameView
+        onGameEnd={onGameEnd}
+        afterGame={afterGame}
+        menu={
+          <>
+            <button type="button" onClick={() => scoresRef.current?.showModal()}>
+              High scores
+            </button>
+            <button type="button" onClick={() => helpRef.current?.showModal()}>
+              How to play
+            </button>
+          </>
+        }
+        board={<MiniBoard guestKey={guestKey} onOpen={() => scoresRef.current?.showModal()} />}
+      />
+      <dialog ref={scoresRef} className="dialog" aria-labelledby="board-title">
+        <CloseButton target={scoresRef} />
         {(isAuthenticated || player) && <PlayerBar player={player ?? null} guestKey={guestKey} />}
         <Board guestKey={guestKey} />
-      </aside>
-    </div>
+      </dialog>
+      <dialog ref={helpRef} className="dialog" aria-labelledby="howto-title">
+        <CloseButton target={helpRef} />
+        <HowTo />
+      </dialog>
+    </>
   );
 }
 
-function BellMark() {
+function CloseButton({ target }: { target: RefObject<HTMLDialogElement | null> }) {
   return (
-    <svg className="bell-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <circle cx="16" cy="16" r="12" fill="#b8bfd0" />
-      <circle cx="12" cy="12" r="4" fill="#ffffff" opacity="0.85" />
-    </svg>
+    <button type="button" className="dialog-close" onClick={() => target.current?.close()}>
+      Close
+    </button>
+  );
+}
+
+/** The top five, under the mission box. */
+function MiniBoard({ guestKey, onOpen }: { guestKey: string | undefined; onOpen: () => void }) {
+  const top = useQuery(api.scores.top);
+  const stats = useQuery(api.scores.stats, { guestKey });
+  const mine = stats?.mine ?? null;
+  return (
+    <>
+      <div className="mini-head">
+        <strong>High scores</strong>
+        <button type="button" onClick={onOpen}>
+          See all
+        </button>
+      </div>
+      {top === undefined ? (
+        <p className="mini-note">Loading...</p>
+      ) : top.rows.length === 0 ? (
+        <p className="mini-note">No scores yet. Be the first.</p>
+      ) : (
+        <ol className="mini-list">
+          {top.rows.slice(0, 5).map((row) => (
+            <li key={row.userId} className={row.userId === mine?.userId ? "me" : undefined}>
+              <span>{row.rank}</span>
+              <span>{row.username}</span>
+              <span>{fmt.format(row.score)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {mine && <p className="mini-note">Your best: {fmt.format(mine.best)} (#{mine.rank})</p>}
+    </>
   );
 }
 
 function HowTo() {
   return (
-    <section className="card" aria-labelledby="howto-title">
+    <section aria-labelledby="howto-title">
       <h2 id="howto-title">How to play</h2>
       <dl className="keys">
         <dt>Flippers</dt>
         <dd>
-          <kbd>Z</kbd> and <kbd>/</kbd>, the arrow keys, or tap either side of the table
+          <kbd>Z</kbd> and <kbd>/</kbd>, the left and right arrow keys, or tap either side of the table
         </dd>
         <dt>Launch</dt>
         <dd>
-          Hold <kbd>Space</kbd> or <kbd>↓</kbd> and let go, or hold the right side of the table
+          Hold <kbd>Space</kbd> or <kbd>↓</kbd> and let go. The longer you hold, the harder the launch. On a phone, hold the right side of the table.
         </dd>
         <dt>Nudge</dt>
         <dd>
           <kbd>X</kbd> left, <kbd>↑</kbd> up, <kbd>.</kbd> right, or the Nudge button. Three quick nudges tilt the table and lose the ball.
         </dd>
-        <dt>Pause</dt>
+        <dt>Pause and new game</dt>
         <dd>
-          <kbd>P</kbd> or <kbd>Esc</kbd>
+          <kbd>P</kbd> or <kbd>Esc</kbd> pauses. <kbd>F2</kbd> starts a new game.
         </dd>
       </dl>
       <ol className="rules">
         <li>
-          <strong>Each ball.</strong> It rolls out of the trough into the plunger lane. Pull back and let go to launch it. When it drains, the bonus counts up and the next ball is served.
+          <strong>Missions.</strong> Hit one of the three pink mission targets in the middle to choose a mission, then shoot the ramp or the dock to accept it. Finish it before the clock runs out.
         </li>
         <li>
-          <strong>Skill shot.</strong> While the ball waits, one top-lane lamp hops along. Launch so the ball drops through that lane for 25,000.
+          <strong>Ranks.</strong> Each finished mission lights part of the ring in the middle of the table. A full ring is a promotion, from Stargazer up to Legend. Missions get harder every three ranks.
         </li>
         <li>
-          <strong>Pick a mission.</strong> Each of the three drop targets in the middle picks one of the three missions on offer. Shoot the saucer on the right to accept it.
+          <strong>Ramp.</strong> The blue ramp on the left, shot from the right flipper. The ball rides the wire across the table and comes back to the right flipper. Shoot it again quickly for combos.
         </li>
         <li>
-          <strong>Beat the clock.</strong> A mission has a time limit, shown in the mission box. Light all four top lanes to add 15 seconds. When it runs out, the mission fails and you can pick again.
+          <strong>Orbit.</strong> The purple lane up the left wall. It spins the spinner and carries the ball over the top into the STAR lanes.
         </li>
         <li>
-          <strong>Climb the ranks.</strong> Every finished mission is a promotion, from Rookie to Legend. Every third rank opens harder missions, and every second one lights an extra ball at the saucer.
+          <strong>Dock.</strong> The orange lane on the right, shot from the left flipper. It collects whatever is lit there: an extra ball or multiball.
         </li>
         <li>
-          <strong>Saucer levels.</strong> Each saucer shot within 15 seconds of the last climbs a level: 5,000, 10,000, 25,000, then 50,000 and an extra ball.
+          <strong>STAR lanes.</strong> Light all four top lanes to raise the end-of-ball bonus multiplier and upgrade the bumpers. The flippers move the lit lanes sideways.
         </li>
         <li>
-          <strong>Top lanes.</strong> Loop the ball over the top to reach the T O L L lanes. Lighting all four raises the end-of-ball bonus, up to 5×. The flippers move the lit lanes.
+          <strong>Skill shot.</strong> When a ball is launched, one top lane flashes. Judge the plunger so the ball drops through it for 20,000.
         </li>
         <li>
-          <strong>The ramp.</strong> Shoot the purple ramp on the left from the right flipper. The ball climbs the wire track over the table and drops back into the right inlane for 2,000. Too soft and it rolls back out.
+          <strong>Kickbacks.</strong> While the yellow arrow in an outlane is lit, a ball that falls down that side is fired back into play. Hit all three targets on that side to relight it.
         </li>
         <li>
-          <strong>Left orbit.</strong> The lane along the left wall loops the ball over the top lanes and back down to the left flipper.
+          <strong>Multiball.</strong> Knock down all three mission targets to light multiball at the dock. During multiball every ramp is a jackpot.
         </li>
         <li>
-          <strong>Multiball.</strong> Drop all three targets to light the saucer for a jackpot and a second ball.
-        </li>
-        <li>
-          <strong>Safety.</strong> Each ball gets one ball save: for 7 seconds after its first launch, a drained ball comes back. The slingshots above the flippers fire the ball back up hard.
+          <strong>Ball save.</strong> For the first seconds of each ball, a drained ball is given back.
         </li>
       </ol>
     </section>
@@ -187,7 +229,7 @@ function PlayerBar({ player, guestKey }: { player: Player | null; guestKey: stri
   const [editing, setEditing] = useState(false);
   if (!player) return null;
   return (
-    <section className="card playerbar" aria-label="Your player">
+    <section className="playerbar" aria-label="Your player">
       <div className="playerbar-row">
         <p>
           Playing as <strong>{player.name}</strong>
@@ -281,7 +323,7 @@ function Board({ guestKey }: { guestKey: string | undefined }) {
   const mine = stats?.mine ?? null;
   const mineShown = !!mine && !!top?.rows.some((r) => r.userId === mine.userId);
   return (
-    <section className="card" aria-labelledby="board-title">
+    <section aria-labelledby="board-title">
       <h2 id="board-title">High scores</h2>
       {stats && (
         <p className="muted small">

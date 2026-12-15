@@ -1,23 +1,26 @@
 /** Fixed-step loop: the simulation advances in equal steps whatever the frame rate. */
-const H = 1 / 240;
-const MAX_DT = 1 / 30;
+const STEP = 1 / 240;
+const MAX_DT = 1 / 20;
 
-/** draw gets alpha, how far the clock sits between the last step and the next, for interpolation. */
-export function createLoop(step: (h: number) => void, draw: (alpha: number) => void) {
+export function createLoop(step: (h: number) => void, draw: () => void) {
   let last = performance.now();
   let acc = 0;
   let raf = 0;
-  const frame = () => {
+  /** Bring the simulation up to this instant. Called before a key press is applied, so a flip lands when it was pressed rather than at the next frame. */
+  const sync = () => {
     const now = performance.now();
     acc += Math.min(Math.max(now - last, 0) / 1000, MAX_DT);
     last = now;
-    while (acc >= H) {
-      step(H);
-      acc -= H;
+    while (acc >= STEP) {
+      step(STEP);
+      acc -= STEP;
     }
-    draw(acc / H);
+  };
+  const frame = () => {
+    sync();
+    draw();
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
-  return { stop: () => cancelAnimationFrame(raf) };
+  return { stop: () => cancelAnimationFrame(raf), sync };
 }
