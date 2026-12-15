@@ -19,7 +19,10 @@ export type GameEvent =
   | { kind: "drain" }
   | { kind: "hour" }
   | { kind: "multiball" }
-  | { kind: "gameOver" };
+  | { kind: "gameOver" }
+  | { kind: "mission"; started: boolean }
+  | { kind: "extraBall" }
+  | { kind: "orbit" };
 
 export type Ball = {
   x: number;
@@ -32,6 +35,8 @@ export type Ball = {
   held: number;
   /** Ignores the saucer until this many seconds pass, so it can leave. */
   saucerCooldown: number;
+  /** Seconds since launch, so the plunger shot doesn't count as an orbit. */
+  age: number;
 };
 
 export type Flipper = { x: number; y: number; side: 1 | -1; angle: number; omega: number; up: boolean };
@@ -47,6 +52,19 @@ export const BALLS_PER_GAME = 3;
 const BALL_SAVE = 7;
 
 export type Phase = "ready" | "play" | "over";
+
+export type MissionKind = "bells" | "lanes" | "gargoyles" | "slings" | "orbits";
+
+/** Tasks of the belfry: the chapel starts the next one, in order, and they carry over between balls. */
+export const MISSIONS: { name: string; kind: MissionKind; goal: number; reward: number; hint: string }[] = [
+  { name: "Ring the Matins", kind: "bells", goal: 15, reward: 10_000, hint: "Ring the bells" },
+  { name: "Candle Watch", kind: "lanes", goal: 4, reward: 8_000, hint: "Light the T O L L candles" },
+  { name: "Gargoyle Hunt", kind: "gargoyles", goal: 3, reward: 12_000, hint: "Knock down the gargoyles" },
+  { name: "Sling Drill", kind: "slings", goal: 10, reward: 6_000, hint: "Hit the slingshots" },
+  { name: "Circle the Tower", kind: "orbits", goal: 3, reward: 15_000, hint: "Loop the ball around the top" },
+];
+
+export const RANKS = ["Novice", "Ringer", "Sexton", "Bellwright", "Bellmaster", "Keeper of the Belfry"];
 
 export class Engine {
   phase: Phase = "ready";
@@ -70,6 +88,15 @@ export class Engine {
   saucerFlash = 0;
   /** Short message shown on the table, with seconds left. */
   message: { text: string; t: number } | null = null;
+  /** The latest message for the side panel; it stays until the next one. */
+  lastMessage = "Press Start";
+  mission: { i: number; progress: number } | null = null;
+  nextMission = 0;
+  /** How many times each mission has been completed this game. */
+  missionsDone = MISSIONS.map(() => 0);
+  rank = 0;
+  extraBallLit = false;
+  extraBalls = 0;
   events: GameEvent[] = [];
   private dropResetT = 0;
   private time = 0;
@@ -79,6 +106,12 @@ export class Engine {
     this.score = 0;
     this.ballNo = 1;
     this.bellsRung = 0;
+    this.mission = null;
+    this.nextMission = 0;
+    this.missionsDone = MISSIONS.map(() => 0);
+    this.rank = 0;
+    this.extraBallLit = false;
+    this.extraBalls = 0;
     this.resetForBall();
     this.say("Ball 1. Pull the rope to launch", 2.5);
   }
@@ -94,15 +127,43 @@ export class Engine {
   }
 
   private newLaneBall(): Ball {
-    return { x: LANE_X, y: LANE_REST_Y, vx: 0, vy: 0, onPlunger: true, held: 0, saucerCooldown: 0 };
+    return { x: LANE_X, y: LANE_REST_Y, vx: 0, vy: 0, onPlunger: true, held: 0, saucerCooldown: 0, age: 0 };
   }
 
   private say(text: string, t = 1.8) {
     this.message = { text, t };
+    this.lastMessage = text;
   }
 
   private add(points: number) {
     this.score += points * this.mult;
+  }
+
+  /** The mission line for the side panel. */
+  get missionText() {
+    if (this.phase !== "play") return "Hit Start to climb the belfry";
+    if (!this.mission) return "Shoot the chapel to start a mission";
+    const m = MISSIONS[this.mission.i];
+    return `${m.name}: ${m.hint}, ${this.mission.progress} of ${m.goal}`;
+  }
+
+  private progress(kind: MissionKind, n = 1) {
+    const active = this.mission;
+    if (!active) return;
+    const m = MISSIONS[active.i];
+    if (m.kind !== kind) return;
+    active.progress = Math.min(m.goal, active.progress + n);
+    if (active.progress < m.goal) return;
+    this.score += m.reward;
+    this.missionsDone[active.i]++;
+    this.mission = null;
+    this.rank = Math.min(RANKS.length - 1, this.rank + 1);
+    this.events.push({ kind: "mission", started: false });
+    // Every second rank lights an extra ball at the chapel.
+    if (this.rank % 2 === 0) {
+      this.extraBallLit = true;
+      this.say(`${m.name} done! Rank: ${RANKS[this.rank]}. Extra ball available`, 3);
+    } else this.say(`${m.name} done! +${m.reward.toLocaleString()}. Rank: ${RANKS[this.rank]}`, 3);
   }
 
   setFlipper(side: 0 | 1, up: boolean) {
@@ -201,12 +262,14 @@ export class Engine {
       return;
     }
     b.saucerCooldown = Math.max(0, b.saucerCooldown - h);
+    b.age += h;
     b.vy += GRAVITY * h;
     const speed = Math.hypot(b.vx, b.vy);
     if (speed > MAX_SPEED) {
       b.vx *= MAX_SPEED / speed;
       b.vy *= MAX_SPEED / speed;
     }
+    const px = b.x;
     const py = b.y;
     b.x += b.vx * h;
     b.y += b.vy * h;
@@ -231,6 +294,7 @@ export class Engine {
         this.slingFlash[i] = 0.15;
         this.add(10);
         this.events.push({ kind: "sling", i });
+        this.progress("slings");
       }
     });
     for (const p of POSTS) this.collideCircle(b, p.x, p.y, p.r, 0.4);
@@ -248,6 +312,7 @@ export class Engine {
         this.ballBells++;
         this.add(100);
         this.events.push({ kind: "bell", i, x: bell.x, y: bell.y });
+        this.progress("bells");
         if (this.bellsRung % 12 === 0) {
           this.add(1200);
           this.say(`The hour strikes: ${this.bellsRung} tolls`);
@@ -262,6 +327,7 @@ export class Engine {
         this.drops[i] = true;
         this.add(500);
         this.events.push({ kind: "drop", i });
+        this.progress("gargoyles");
         if (this.drops.every(Boolean)) {
           this.add(3000);
           this.jackpotLit = true;
@@ -281,6 +347,7 @@ export class Engine {
           if (!this.lanes[i]) {
             this.lanes[i] = true;
             this.events.push({ kind: "lane", i });
+            this.progress("lanes");
           }
           if (this.lanes.every(Boolean)) {
             this.lanes = [false, false, false, false];
@@ -290,6 +357,13 @@ export class Engine {
           }
         }
       });
+    }
+
+    // An orbit: the ball runs over the top of the arc, right to left, well after its launch.
+    if (b.y < 80 && px >= 300 && b.x < 300 && b.vx < 0 && b.age > 1.5) {
+      this.add(1000);
+      this.events.push({ kind: "orbit" });
+      this.progress("orbits");
     }
 
     // The chapel saucer.
@@ -306,6 +380,19 @@ export class Engine {
         this.balls.push(extra);
         this.launch(extra, 0.75);
         this.ballSave = Math.max(this.ballSave, 8);
+      } else if (this.extraBallLit) {
+        this.extraBallLit = false;
+        this.extraBalls++;
+        this.add(2500);
+        this.say("Extra ball! Shoot again", 2.5);
+        this.events.push({ kind: "extraBall" });
+      } else if (!this.mission) {
+        const i = this.nextMission;
+        this.nextMission = (i + 1) % MISSIONS.length;
+        this.mission = { i, progress: 0 };
+        this.add(1500);
+        this.say(`Mission: ${MISSIONS[i].name}`, 2.5);
+        this.events.push({ kind: "mission", started: true });
       } else {
         this.add(750);
         this.say("Chapel: 750");
@@ -445,6 +532,13 @@ export class Engine {
     const bonus = this.ballBells * 25 * this.mult;
     this.score += bonus;
     this.events.push({ kind: "drain" });
+    if (this.extraBalls > 0) {
+      this.extraBalls--;
+      const tolls = this.ballBells;
+      this.resetForBall();
+      this.say(`Bonus ${bonus.toLocaleString()} for ${tolls} tolls. Shoot again`, 2.6);
+      return;
+    }
     if (this.ballNo >= BALLS_PER_GAME) {
       this.phase = "over";
       this.pulling = false;

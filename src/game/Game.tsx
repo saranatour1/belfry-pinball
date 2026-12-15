@@ -1,16 +1,31 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BALLS_PER_GAME, Engine } from "./engine";
+import { BALLS_PER_GAME, Engine, MISSIONS, RANKS } from "./engine";
 import { createLoop } from "./loop";
 import { Renderer } from "./render";
+import { Renderer3D } from "./render3d";
 import { Sound } from "./sound";
+import { BackboxArt, SevenSeg } from "./Backbox";
 
 const LEFT_KEYS = new Set(["ArrowLeft", "KeyZ", "ShiftLeft", "KeyA"]);
 const RIGHT_KEYS = new Set(["ArrowRight", "Slash", "ShiftRight", "KeyL"]);
 const PLUNGE_KEYS = new Set(["Space", "ArrowDown", "Enter"]);
 
-type Hud = { score: number; ball: number; mult: number; phase: Engine["phase"]; bells: number; waiting: boolean };
+type Hud = {
+  score: number;
+  ball: number;
+  phase: Engine["phase"];
+  bells: number;
+  waiting: boolean;
+  message: string;
+  mission: string;
+  rank: number;
+  active: number;
+  done: number[];
+};
 
 const fmt = new Intl.NumberFormat();
+
+type AnyRenderer = { draw(g: Engine, dt: number): void; effect(kind: "bell" | "jackpot", x?: number, y?: number): void; reducedMotion: boolean };
 
 function usePrefersReducedMotion() {
   const [reduce, setReduce] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -23,6 +38,17 @@ function usePrefersReducedMotion() {
   return reduce;
 }
 
+/** WebGL when the browser has it; the flat canvas table otherwise. */
+function makeRenderer(canvas: HTMLCanvasElement): AnyRenderer {
+  try {
+    const probe = document.createElement("canvas");
+    if (probe.getContext("webgl2") || probe.getContext("webgl")) return new Renderer3D(canvas);
+  } catch {
+    // Fall through to the flat table.
+  }
+  return new Renderer(canvas);
+}
+
 export function GameView({
   onGameEnd,
   afterGame,
@@ -33,16 +59,17 @@ export function GameView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine>(new Engine());
   const soundRef = useRef<Sound>(new Sound());
-  const rendererRef = useRef<Renderer | null>(null);
+  const rendererRef = useRef<AnyRenderer | null>(null);
   const endRef = useRef(onGameEnd);
   endRef.current = onGameEnd;
   const reduce = usePrefersReducedMotion();
-  const [hud, setHud] = useState<Hud>({ score: 0, ball: 1, mult: 1, phase: "ready", bells: 0, waiting: true });
+  const [hud, setHud] = useState<Hud>({
+    score: 0, ball: 1, phase: "ready", bells: 0, waiting: true, message: "Press Start", mission: "", rank: 0, active: -1, done: MISSIONS.map(() => 0),
+  });
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
-  const [announce, setAnnounce] = useState("");
 
   useEffect(() => {
     if (rendererRef.current) rendererRef.current.reducedMotion = reduce;
@@ -53,7 +80,7 @@ export function GameView({
 
   useEffect(() => {
     const canvas = canvasRef.current!;
-    const renderer = new Renderer(canvas);
+    const renderer = makeRenderer(canvas);
     renderer.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     rendererRef.current = renderer;
     const engine = engineRef.current;
@@ -80,18 +107,20 @@ export function GameView({
         const next: Hud = {
           score: engine.score,
           ball: engine.ballNo,
-          mult: engine.mult,
           phase: engine.phase,
           bells: engine.bellsRung,
           waiting: engine.ballWaiting,
+          message: engine.phase === "over" ? "Game over" : engine.lastMessage,
+          mission: engine.missionText,
+          rank: engine.rank,
+          active: engine.mission?.i ?? -1,
+          done: engine.missionsDone,
         };
         const key = JSON.stringify(next);
         if (key !== lastHud) {
           lastHud = key;
           setHud(next);
         }
-        const msg = engine.message?.text ?? "";
-        setAnnounce((a) => (msg && msg !== a ? msg : a));
       },
     );
     const onVisibility = () => {
@@ -101,6 +130,7 @@ export function GameView({
     return () => {
       loop.stop();
       document.removeEventListener("visibilitychange", onVisibility);
+      (renderer as { dispose?: () => void }).dispose?.();
     };
   }, []);
 
@@ -177,35 +207,10 @@ export function GameView({
   };
 
   const playing = hud.phase === "play";
+  const ballShown = Math.min(hud.ball, BALLS_PER_GAME);
 
   return (
-    <div className="table-wrap">
-      <div className="hud" aria-label="Score">
-        <div className="hud-item hud-score">
-          <span className="hud-label">Score</span>
-          <strong>{fmt.format(hud.score)}</strong>
-        </div>
-        <div className="hud-item">
-          <span className="hud-label">Ball</span>
-          <strong>
-            {Math.min(hud.ball, BALLS_PER_GAME)}/{BALLS_PER_GAME}
-          </strong>
-        </div>
-        <div className="hud-item">
-          <span className="hud-label">Bonus</span>
-          <strong>{hud.mult}×</strong>
-        </div>
-        <div className="hud-tools">
-          <button type="button" className="icon-btn" aria-pressed={muted} onClick={() => setMuted((m) => !m)}>
-            {muted ? "Sound off" : "Sound on"}
-          </button>
-          {playing && (
-            <button type="button" className="icon-btn" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
-              {paused ? "Resume" : "Pause"}
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="cabinet">
       <div
         className="stage"
         onPointerDown={onPointerDown}
@@ -218,12 +223,12 @@ export function GameView({
           className="stage-canvas"
           tabIndex={0}
           role="img"
-          aria-label={`Pinball table. Score ${fmt.format(hud.score)}, ball ${Math.min(hud.ball, BALLS_PER_GAME)} of ${BALLS_PER_GAME}.`}
+          aria-label={`Pinball table. Score ${fmt.format(hud.score)}, ball ${ballShown} of ${BALLS_PER_GAME}.`}
         />
         {hud.phase === "ready" && (
           <div className="sheet">
             <h2>Belfry Pinball</h2>
-            <p>Ring the three bells, spell T O L L for a bigger bonus, and drop the gargoyle targets to light the chapel.</p>
+            <p>Ring the bells, light the candles, and shoot the chapel to take on the tasks of the belfry.</p>
             <button type="button" className="btn" onClick={start} autoFocus>
               Start game
             </button>
@@ -235,6 +240,7 @@ export function GameView({
             <p className="sheet-score">
               <strong>{fmt.format(hud.score)}</strong> points, {fmt.format(hud.bells)} tolls
             </p>
+            <p className="muted">Rank reached: {RANKS[hud.rank]}</p>
             {afterGame}
             <button type="button" className="btn" onClick={start} autoFocus>
               Play again
@@ -251,9 +257,45 @@ export function GameView({
         )}
         {playing && hud.waiting && !paused && <p className="touch-hint">Hold the right side, then let go to launch</p>}
       </div>
-      <p className="visually-hidden" aria-live="polite">
-        {announce}
-      </p>
+
+      <section className="backbox" aria-label="Scoreboard">
+        <BackboxArt />
+        <div className="bb-row">
+          <div className="bb-panel bb-ball">
+            <span>BALL</span>
+            <SevenSeg value={String(ballShown)} digits={1} label={`Ball ${ballShown}`} />
+          </div>
+          <div className="bb-tools">
+            <button type="button" className="bb-btn" aria-pressed={muted} onClick={() => setMuted((m) => !m)}>
+              {muted ? "Sound off" : "Sound on"}
+            </button>
+            {playing && (
+              <button type="button" className="bb-btn" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
+                {paused ? "Resume" : "Pause"}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="bb-panel bb-score">
+          <span className="bb-player">1</span>
+          <SevenSeg value={String(hud.score)} digits={9} label={`Score ${fmt.format(hud.score)}`} />
+        </div>
+        <div className="bb-panel bb-text" aria-live="polite">
+          <p>{hud.message}</p>
+        </div>
+        <div className="bb-panel bb-text bb-mission">
+          <p>{hud.mission}</p>
+          <p className="bb-rank">Rank: {RANKS[hud.rank]}</p>
+          <ol className="bb-list" aria-label="Missions">
+            {MISSIONS.map((m, i) => (
+              <li key={m.name} className={i === hud.active ? "is-active" : hud.done[i] > 0 ? "is-done" : undefined}>
+                <span aria-hidden="true">{hud.done[i] > 0 ? "✓" : i === hud.active ? "▶" : "·"}</span> {m.name}
+                {hud.done[i] > 1 && <> ×{hud.done[i]}</>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
     </div>
   );
 }

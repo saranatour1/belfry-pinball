@@ -95,6 +95,16 @@ export class Sound {
         break;
       case "multiball":
         break;
+      case "mission":
+        if (e.started) [392, 523, 659].forEach((f, i) => this.tone(f, 0.18, "square", 0.08, undefined, i * 0.09));
+        else [523, 659, 784, 1047, 1319].forEach((f, i) => this.bell(f, 0.13, i * 0.1));
+        break;
+      case "extraBall":
+        [659, 880, 1175].forEach((f, i) => this.tone(f, 0.22, "triangle", 0.14, undefined, i * 0.1));
+        break;
+      case "orbit":
+        this.tone(300, 0.3, "sine", 0.1, 900);
+        break;
       case "gameOver":
         [392, 330, 262, 196].forEach((f, i) => this.bell(f, 0.14, i * 0.3));
         break;
