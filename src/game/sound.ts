@@ -123,145 +123,130 @@ export class Sound {
       this.stopMusic();
     }
     if (!this.ready()) return;
+    const v = e.v ?? 0;
     switch (e.kind) {
-      case "flip":
+      case "flipUp":
         // Solenoid: a sharp click and a low thunk.
         this.hit(2400, 0.03, 0.25, "highpass");
         this.tone(110, 0.07, "sine", 0.35, 55);
         break;
+      case "flipDown":
+        this.hit(900, 0.03, 0.1, "bandpass");
+        break;
       case "bumper":
-        // Pop bumper: a hard thump with an electronic zap on top.
+        // Pop bumper: a hard thump and a bell on top.
         this.tone(150, 0.09, "sine", 0.5, 50);
         this.hit(1600, 0.04, 0.35, "bandpass", 0, 2);
-        this.tone([880, 990, 1175, 1320, 1480][e.i % 5], 0.09, "square", 0.08, [440, 495, 587, 660, 740][e.i % 5], 0.01);
+        this.tone([1319, 1568, 1760][v % 3], 0.3, "triangle", 0.1);
         break;
       case "sling":
-        this.hit(3000, 0.05, 0.45, "highpass");
-        this.tone(90, 0.1, "sine", 0.4, 45);
-        this.tone(620, 0.06, "square", 0.06, 300);
+        this.hit(700, 0.06, 0.45, "bandpass", 0, 1.5);
+        this.tone(220, 0.06, "square", 0.12, 110);
         break;
-      case "thud":
-        this.tone(70 + 60 * e.strength, 0.07, "sine", 0.08 + 0.25 * e.strength, 40);
-        this.hit(900, 0.03, 0.1 * e.strength, "bandpass");
+      case "wall": {
+        const g = Math.min(0.3, v / 4000);
+        if (g > 0.02) this.hit(500 + v * 0.3, 0.035, g, "bandpass", 0, 1.2);
         break;
-      case "gate":
-        this.hit(4200, 0.03, 0.12, "bandpass", 0, 6);
-        break;
-      case "lane":
-        this.tone(1320, 0.06, "square", 0.08);
-        this.tone(1760, 0.08, "square", 0.08, undefined, 0.06);
-        break;
-      case "inlane":
-        this.tone(990, 0.07, "triangle", 0.1, 1320);
-        break;
-      case "outlane":
-        this.tone(500, 0.25, "sawtooth", 0.07, 180);
-        break;
-      case "lanesDone":
-        this.arp([523, 659, 784, 1047, 1319], 0.07);
-        break;
+      }
       case "target":
-        this.hit(1500, 0.05, 0.35, "bandpass", 0, 3);
-        this.tone(700 + e.i * 120, 0.1, "square", 0.07, 500 + e.i * 120);
+        this.hit(1200, 0.05, 0.3, "bandpass", 0, 2);
+        this.tone(988, 0.12, "square", 0.08);
         break;
       case "drop":
-        this.hit(1200, 0.06, 0.4, "bandpass", 0, 3);
-        this.tone(400, 0.12, "square", 0.07, 150);
+        this.hit(400, 0.08, 0.4, "lowpass");
+        this.tone(659, 0.1, "square", 0.08, 330);
         break;
-      case "bankDone":
-      case "dropsDone":
-        this.arp([392, 494, 587, 784], 0.08, "sawtooth", 0.07);
+      case "dropReset":
+        this.hit(300, 0.12, 0.35, "lowpass");
+        break;
+      case "bank":
+        this.arp([659, 784, 988, 1319], 0.07, "square", 0.09);
+        break;
+      case "offer":
+        this.arp([523, 659, 523, 784], 0.09, "triangle", 0.1);
         break;
       case "spin":
-        this.tone(1500, 0.03, "square", 0.05);
-        this.hit(5000, 0.02, 0.08, "highpass");
+        this.hit(3200, 0.02, 0.12, "highpass");
+        this.tone(1760, 0.04, "square", 0.04);
         break;
-      case "orbit":
-        this.tone(300, 0.35, "sawtooth", 0.06, 1200);
-        this.arp([659, 880, 1109], 0.06, "triangle", 0.1);
+      case "lane":
+      case "roll":
+        this.tone(1175, 0.08, "triangle", 0.1, 1568);
         break;
-      case "rampEnter":
-        this.tone(200, 0.45, "triangle", 0.1, 700);
+      case "laneDone":
+        this.arp([784, 988, 1175, 1568], 0.07, "square", 0.09, 0.16);
         break;
-      case "ramp":
-        this.arp([784, 1047, 1319].map((f) => f * 2 ** (Math.min(e.combo, 5) / 12)), 0.07, "square", 0.09);
+      case "outlane":
+        this.tone(330, 0.3, "sawtooth", 0.08, 110);
+        break;
+      case "rampUp":
+        // The ball climbing the ramp: a rising whoosh.
+        this.hit(900, 0.5, 0.18, "bandpass", 0, 3);
+        this.tone(300, 0.45, "sine", 0.08, 900);
         break;
       case "rampFail":
-        this.tone(500, 0.4, "triangle", 0.08, 150);
+        this.tone(500, 0.3, "sine", 0.08, 200);
         break;
-      case "dockIn":
-        this.tone(80, 0.2, "sine", 0.45, 40);
-        this.arp([330, 415, 494], 0.09, "triangle", 0.1, 0.2);
+      case "railDrop":
+        this.hit(600, 0.05, 0.3, "bandpass");
         break;
-      case "dockOut":
-        this.tone(70, 0.12, "sine", 0.5, 160);
-        this.hit(700, 0.08, 0.3, "bandpass", 0, 2);
+      case "ramp":
+        this.arp([523, 784, 1047], 0.06, "square", 0.09);
         break;
-      case "kickback":
-        // The kicker fires: a hard knock and a rising zip.
-        this.tone(60, 0.14, "sine", 0.6, 30);
-        this.hit(2000, 0.05, 0.45, "highpass");
-        this.tone(300, 0.25, "sawtooth", 0.09, 1500);
+      case "orbit":
+        this.arp([392, 587, 784, 1175], 0.05, "triangle", 0.11);
         break;
-      case "launch":
-        // The spring lets go: a boing and a rush of air.
-        this.tone(140 + 120 * e.power, 0.3, "triangle", 0.25, 420);
-        this.hit(800, 0.35, 0.2, "lowpass");
-        break;
-      case "serve":
-        // The trough kicks a ball out under the apron.
-        this.tone(65, 0.18, "sine", 0.45, 40);
-        this.hit(600, 0.08, 0.2, "bandpass", 0, 2);
-        break;
-      case "loaded":
-        this.hit(2200, 0.04, 0.2, "bandpass", 0, 4);
-        this.tone(95, 0.06, "sine", 0.2, 60);
-        break;
-      case "save":
-        this.arp([660, 990, 1320], 0.08, "triangle", 0.12);
-        break;
-      case "drain":
-        this.tone(440, 0.8, "sawtooth", 0.07, 70);
-        this.tone(330, 0.8, "square", 0.04, 55, 0.1);
-        break;
-      case "bonusTick":
-        this.tone(1100, 0.05, "square", 0.07);
-        this.tone(1500, 0.05, "square", 0.07, undefined, 0.07);
-        break;
-      case "bonusTotal":
-        this.arp([523, 784, 1047, 1568], 0.06, "square", 0.08, 0.25);
-        break;
-      case "multiball":
-        for (let i = 0; i < 6; i++) this.tone(600, 0.12, "square", 0.07, 1200, i * 0.13);
+      case "combo":
+        this.arp([784, 1047, 1319, 1568].slice(0, Math.min(4, v)), 0.05, "square", 0.08, 0.1);
         break;
       case "jackpot":
-        this.arp([523, 659, 784, 1047, 1319, 1568, 2093], 0.06, "square", 0.1, 0.2);
+        this.arp([523, 659, 784, 1047, 1319, 1568], 0.06, "square", 0.11, 0.2);
         break;
-      case "missionSelect":
-        this.tone(660, 0.1, "square", 0.08);
-        this.tone(990, 0.12, "square", 0.08, undefined, 0.08);
+      case "cupIn":
+        this.hit(250, 0.12, 0.5, "lowpass");
+        this.tone(196, 0.5, "triangle", 0.12, 98);
         break;
-      case "missionStart":
-        this.arp([392, 523, 659, 784], 0.09, "square", 0.09, 0.16);
+      case "cupOut":
+        this.hit(1000, 0.05, 0.4, "bandpass");
+        this.tone(98, 0.1, "sine", 0.4, 49);
         break;
-      case "missionStep":
-        this.arp([784, 988], 0.07, "triangle", 0.1);
+      case "serve":
+        this.hit(500, 0.06, 0.25, "bandpass");
+        this.tone(180, 0.08, "sine", 0.2, 90);
         break;
-      case "missionDone":
-        this.arp([523, 659, 784, 1047, 784, 1047, 1319], 0.08, "square", 0.1, 0.18);
+      case "launch":
+        // Plunger: a spring snap, louder for a harder pull.
+        this.hit(800, 0.12, 0.2 + Math.min(0.3, v / 8000), "bandpass", 0, 0.8);
+        this.tone(90, 0.16, "sine", 0.4, 40);
         break;
-      case "missionFail":
-        this.arp([392, 370, 349, 330], 0.16, "sawtooth", 0.06, 0.2);
+      case "drain":
+        this.tone(392, 0.5, "sawtooth", 0.09, 65);
+        break;
+      case "saved":
+        this.arp([523, 784, 523, 784], 0.08, "square", 0.08);
+        break;
+      case "bonusTick":
+        this.tone(1047, 0.07, "square", 0.09);
+        this.tone(1319, 0.07, "square", 0.07, undefined, 0.07);
+        break;
+      case "questStart":
+        this.arp([392, 523, 659, 784, 1047], 0.08, "square", 0.1, 0.18);
+        break;
+      case "questStep":
+        this.arp([659, 880, 1109], 0.07, "triangle", 0.1);
+        break;
+      case "questDone":
+        this.arp([523, 659, 784, 1047, 784, 1047, 1319], 0.085, "square", 0.1, 0.2);
         break;
       case "rankUp":
         this.arp([523, 523, 784, 784, 1047, 1319, 1568], 0.11, "square", 0.1, 0.22);
         this.arp([262, 262, 392, 392, 523, 659, 784], 0.11, "triangle", 0.1, 0.22);
         break;
-      case "extraLit":
-        this.arp([880, 1109, 1319], 0.08, "triangle", 0.1);
-        break;
       case "extraBall":
         this.arp([659, 880, 1175, 1760], 0.09, "triangle", 0.14, 0.2);
+        break;
+      case "multiball":
+        this.arp([392, 494, 587, 784, 988, 1175, 1568], 0.07, "sawtooth", 0.08, 0.2);
         break;
       case "skill":
         this.arp([784, 988, 1175, 1568, 1976], 0.06, "square", 0.1, 0.18);

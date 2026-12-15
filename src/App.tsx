@@ -130,7 +130,7 @@ function CloseButton({ target }: { target: RefObject<HTMLDialogElement | null> }
   );
 }
 
-/** The top five, under the mission box. */
+/** The top five, under the scoreboard. */
 function MiniBoard({ guestKey, onOpen }: { guestKey: string | undefined; onOpen: () => void }) {
   const top = useQuery(api.scores.top);
   const stats = useQuery(api.scores.stats, { guestKey });
@@ -182,42 +182,42 @@ function HowTo() {
         </dd>
         <dt>Pause and new game</dt>
         <dd>
-          <kbd>P</kbd> or <kbd>Esc</kbd> pauses. <kbd>F2</kbd> starts a new game.
+          <kbd>P</kbd> or <kbd>Esc</kbd> pauses. <kbd>F2</kbd> or <kbd>Enter</kbd> starts a new game.
         </dd>
       </dl>
       <ol className="rules">
         <li>
-          <strong>Missions.</strong> Hit one of the three pink mission targets in the middle to choose a mission, then shoot the ramp or the dock to accept it. Finish it before the clock runs out.
+          <strong>Launch and skill shot.</strong> The ball rides the arch over the top and drops into one of the three KEY lanes. One lane flashes: judge the plunger so the ball drops through it for 25,000. A soft pull reaches the right lane, a hard one the middle.
         </li>
         <li>
-          <strong>Ranks.</strong> Each finished mission lights part of the ring in the middle of the table. A full ring is a promotion, from Stargazer up to Legend. Missions get harder every three ranks.
+          <strong>Quests.</strong> Knock down the white drop targets on the left to be offered a quest: one, two or three targets down offer harder quests. Shoot the ramp or the dungeon to accept it, then follow the flashing arrows. The scoreboard says what to hit next.
         </li>
         <li>
-          <strong>Ramp.</strong> The blue ramp on the left, shot from the right flipper. The ball rides the wire across the table and comes back to the right flipper. Shoot it again quickly for combos.
+          <strong>Ranks.</strong> Each finished quest seats knights at the Round Table, the ring of lamps above the flippers. Fill all twelve seats for a promotion, from Peasant up to Sovereign. Quests get harder every three ranks.
         </li>
         <li>
-          <strong>Orbit.</strong> The purple lane up the left wall. It spins the spinner and carries the ball over the top into the STAR lanes.
+          <strong>Ramp.</strong> The blue ramp in the middle. The ball climbs it, turns, and rides the wire back to the left flipper. Three ramps on one ball light the extra ball.
         </li>
         <li>
-          <strong>Dock.</strong> The orange lane on the right, shot from the left flipper. It collects whatever is lit there: an extra ball or multiball.
+          <strong>Orbit.</strong> The lane up the left wall, a late shot from the right flipper. It spins the spinner and carries the ball over the top into the KEY lanes.
         </li>
         <li>
-          <strong>STAR lanes.</strong> Light all four top lanes to raise the end-of-ball bonus multiplier and upgrade the bumpers. The flippers move the lit lanes sideways.
+          <strong>Dungeon.</strong> The hole on the right. It holds the ball, collects whatever is lit there (extra ball or Siege multiball) and kicks the ball back towards the right flipper.
         </li>
         <li>
-          <strong>Nebula pocket.</strong> A firm launch carries the ball over the top into the pocket in the upper left. It rattles between two bumpers there and rolls out into the orbit lane. A soft launch drops into the STAR lanes instead.
+          <strong>KEY lanes.</strong> Light all three to raise the end-of-ball bonus multiplier and charge the bumpers. The flippers move the lit lanes sideways.
         </li>
         <li>
-          <strong>Skill shot.</strong> When a ball is launched, one top lane flashes. Judge the plunger so the ball drops through it for 20,000.
+          <strong>Banners.</strong> The three gold targets beside the bumpers. Hit all three to light Siege multiball at the dungeon. During Siege every ramp is a jackpot.
         </li>
         <li>
-          <strong>Kickbacks.</strong> While the yellow arrow in an outlane is lit, a ball that falls down that side is fired back into play. Hit all three targets on that side to relight it.
+          <strong>Combos.</strong> Ramp, orbit and dungeon shots made within a few seconds of each other multiply, up to five times.
         </li>
         <li>
-          <strong>Multiball.</strong> Knock down all three mission targets to light multiball at the dock. During multiball every ramp is a jackpot.
+          <strong>Moat rescue.</strong> Finishing the drop targets while a quest is running lights both outlanes: a ball lost down a lit outlane comes back.
         </li>
         <li>
-          <strong>Ball save.</strong> For the first seconds of each ball, a drained ball is given back.
+          <strong>Ball save.</strong> While SHOOT AGAIN flashes at the start of a ball, a drained ball is given back.
         </li>
       </ol>
     </section>

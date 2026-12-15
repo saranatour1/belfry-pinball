@@ -1,20 +1,23 @@
 # Pinball (working title)
 
-An original 3D pinball table in the browser, laid out like the desktop pinball games of the late 90s: a tilted table on the left and a scoreboard on the right with the ball number, score, a message box and a mission box.
+An original pinball table in the browser, in the style of the pre-rendered desktop tables of the 90s: the table leans away in perspective on the left, and a framed scoreboard on the right shows the ball number, the score and two dot-matrix boxes. The theme is a castle: quests, ranks from Peasant to Sovereign, and a Round Table of lamps above the flippers.
 
-The table has a left orbit with a spinner, a wire ramp that returns to the right flipper, a dock lane on the right, three bumpers under four top lanes, a two-bumper pocket in the upper left that a firm launch drops into, three mission drop targets, a target bank on each side, slingshots, and a kickback in each outlane. Hit a mission target to choose a mission, shoot the ramp or the dock to accept it, and finish missions to climb nine ranks. The name lives in `src/title.ts` until the game gets a real one.
+The table has a plunger lane that feeds an arch over the top, three KEY lanes above three bumpers, three banner targets, a left orbit with a spinner, three drop targets that offer quests, a ramp that returns to the left flipper on a wire, a dungeon hole that kicks out to the right flipper, slingshots, inlanes and outlanes. One unit of the table is about a millimetre of a real one, and gravity, flipper speed and ball size are set from real tables. The name lives in `src/title.ts` until the game gets a real one.
 
-- `src/game/table.ts` is the table. Physics and the 3D view are both built from it.
+- `src/game/table.ts` is the table as data: walls, targets, switches and lamps. Everything else is built from it.
 - `src/game/engine.ts` is the physics and the rules. It has no browser code, so `tools/sim.ts` can play it headless.
-- `src/game/view.ts` draws it with Three.js; `src/game/art.ts` paints the playfield; `src/game/sound.ts` synthesizes effects and music with Web Audio.
+- `src/game/render.ts` draws the table on a 2D canvas, with heights faked the way a camera at the player's end sees them; the page leans the canvas back with a CSS perspective.
+- `src/game/panel.ts` draws the scoreboard; `src/game/sound.ts` synthesizes effects and music with Web Audio.
 - Backend: Convex, with Convex Auth (username + passkey) plus guest names, the aggregate component for the board, the rate limiter, and the static hosting component for the site itself.
 
 ## Checking the table
 
 ```bash
-node tools/sim.ts launch            # which top lane each plunger strength reaches
-node tools/sim.ts flip out.svg      # where each flipper sends the ball, by timing
-node tools/sim.ts bot out.svg 40    # a simple bot plays 40 games and reports
+node tools/layout.ts out.svg    # the walls, switches and lamps, flat
+node tools/sim.ts launch        # which top lane each plunger strength reaches
+node tools/sim.ts flip          # what each flipper can hit, by timing
+node tools/sim.ts soak 3000     # balls dropped everywhere with dead flippers: none may get stuck
+node tools/sim.ts bot 30        # a simple bot plays 30 games and reports
 ```
 
 ## Controls

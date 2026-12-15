@@ -1,43 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { GAME_TITLE } from "../title";
-import { BALLS_PER_GAME, Engine, RANKS } from "./engine.ts";
+import { BALLS_PER_GAME, Engine, RANKS, type Phase } from "./engine";
 import { createLoop } from "./loop";
+import { Panel, PANEL_H, PANEL_W } from "./panel";
+import { TableView, VIEW_H, VIEW_W } from "./render";
 import { Sound } from "./sound";
-import { TableView } from "./view.ts";
-import { RING } from "./table.ts";
-import { TitleArt } from "./TitleArt";
-
-const LEFT_KEYS = new Set(["ArrowLeft", "KeyZ", "ShiftLeft", "KeyA"]);
-const RIGHT_KEYS = new Set(["ArrowRight", "Slash", "ShiftRight", "KeyL"]);
-const PLUNGE_KEYS = new Set(["Space", "ArrowDown"]);
-const NUDGE_KEYS: Record<string, -1 | 0 | 1> = { KeyX: -1, ArrowUp: 0, Period: 1 };
-
-type Hud = {
-  score: number;
-  ball: number;
-  phase: Engine["phase"];
-  bumpers: number;
-  waiting: boolean;
-  message: string;
-  mission: Engine["missionText"];
-  rank: number;
-  progress: number;
-  extra: number;
-  tilted: boolean;
-};
+import { RING } from "./table";
 
 const fmt = new Intl.NumberFormat();
+const LEFT_KEYS = new Set(["KeyZ", "ArrowLeft", "ShiftLeft", "ControlLeft"]);
+const RIGHT_KEYS = new Set(["Slash", "ArrowRight", "ShiftRight", "ControlRight", "KeyM"]);
+const PLUNGE_KEYS = new Set(["Space", "ArrowDown", "Enter"]);
+const NUDGE_KEYS: Record<string, number> = { KeyX: -1, ArrowUp: 0, Period: 1 };
 
-function usePrefersReducedMotion() {
-  const [reduce, setReduce] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
-  useEffect(() => {
-    const m = matchMedia("(prefers-reduced-motion: reduce)");
-    const on = () => setReduce(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return reduce;
-}
+// The lean of the table: how far it tips back, and how close the eye is.
+const TILT = 36;
+const EYE = 1.6;
+const SEEN = (Math.cos((TILT * Math.PI) / 180) * EYE) / (EYE + Math.sin((TILT * Math.PI) / 180));
+
+type Hud = { score: number; ball: number; phase: Phase; waiting: boolean; rank: number; message: string };
 
 export function GameView({
   onGameEnd,
@@ -47,52 +27,52 @@ export function GameView({
 }: {
   onGameEnd: (game: { score: number; bells: number }) => void;
   afterGame: ReactNode;
-  /** Extra menu bar items. */
   menu: ReactNode;
-  /** The short high score list under the mission box. */
   board: ReactNode;
 }) {
+  const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const panelRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine>(null as unknown as Engine);
   if (!engineRef.current) engineRef.current = new Engine();
   const soundRef = useRef<Sound>(null as unknown as Sound);
   if (!soundRef.current) soundRef.current = new Sound();
-  const viewRef = useRef<TableView | null>(null);
-  const loopRef = useRef<{ sync: () => void } | null>(null);
+  const loopRef = useRef<ReturnType<typeof createLoop> | null>(null);
   const endRef = useRef(onGameEnd);
   endRef.current = onGameEnd;
-  const reduce = usePrefersReducedMotion();
-  const [hud, setHud] = useState<Hud>({
-    score: 0, ball: 1, phase: "attract", bumpers: 0, waiting: false, message: "Press Start", mission: engineRef.current.missionText, rank: 0, progress: 0, extra: 0, tilted: false,
-  });
+  const [hud, setHud] = useState<Hud>({ score: 0, ball: 1, phase: "attract", waiting: false, rank: 0, message: "" });
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const [muted, setMuted] = useState(false);
   const [music, setMusic] = useState(true);
-  const [paused, setPaused] = useState(false);
-  const [noWebGL, setNoWebGL] = useState(false);
-  const pausedRef = useRef(false);
-  pausedRef.current = paused;
+  const [box, setBox] = useState({ w: 400, h: 780 });
 
-  useEffect(() => {
-    if (viewRef.current) viewRef.current.reducedMotion = reduce;
-  }, [reduce]);
   useEffect(() => soundRef.current.setEnabled(!muted), [muted]);
   useEffect(() => soundRef.current.setMusic(music), [music]);
   useEffect(() => soundRef.current.pauseMusic(paused), [paused]);
 
+  // Size the table to the stage: as large as fits once it is leaning back.
   useEffect(() => {
-    const canvas = canvasRef.current!;
-    let view: TableView;
-    try {
-      view = new TableView(canvas);
-    } catch {
-      setNoWebGL(true);
-      return;
-    }
+    const stage = stageRef.current!;
+    const fit = () => {
+      const w = stage.clientWidth;
+      const h = stage.clientHeight;
+      const cw = Math.max(120, Math.min(w * 0.98, (h * 0.97) / (SEEN * (VIEW_H / VIEW_W))));
+      setBox({ w: cw, h: cw * (VIEW_H / VIEW_W) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const view = new TableView(canvasRef.current!);
+    const panel = new Panel(panelRef.current!);
     view.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    viewRef.current = view;
     const engine = engineRef.current;
     const sound = soundRef.current;
-    let lastDraw = performance.now();
     let lastHud = "";
     const loop = createLoop(
       (h) => {
@@ -105,35 +85,35 @@ export function GameView({
         engine.events.length = 0;
       },
       () => {
-        const now = performance.now();
-        const dt = Math.min(0.05, (now - lastDraw) / 1000);
-        lastDraw = now;
-        view.draw(engine, pausedRef.current ? 0 : dt);
-        // The rolling sound follows the fastest ball, and turns metallic on the wire.
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        view.resize((canvasRef.current!.clientWidth * dpr) / VIEW_W);
+        panel.resize((panelRef.current!.clientWidth * dpr) / PANEL_W);
+        view.draw(engine);
+        const idle = engine.phase === "attract" || engine.phase === "over";
+        const q = engine.questText;
+        const attract = ["PRESS ENTER TO START", "THREE BALLS", "FINISH QUESTS TO RISE IN RANK", "Z AND / FLIP - SPACE LAUNCHES"];
+        panel.draw({
+          ball: Math.min(engine.ballNo, BALLS_PER_GAME),
+          score: engine.score,
+          message: pausedRef.current ? "GAME PAUSED" : engine.message || (idle ? attract[Math.floor(engine.time / 2.5) % attract.length] : engine.idleText),
+          questTitle: q.title,
+          questLines: q.lines,
+          rank: idle && engine.score === 0 ? "" : RANKS[engine.rank],
+          seats: engine.seats,
+          seatsOf: RING.n,
+          time: engine.time,
+        });
         let fastest = 0;
         let onWire = false;
         for (const b of engine.balls) {
-          if (b.mode !== "free" && b.mode !== "wire") continue;
-          const v = b.mode === "wire" ? Math.abs(b.sv) : Math.hypot(b.vx, b.vy);
+          const v = b.mode === "rail" ? Math.abs(b.sv) : b.mode === "free" ? Math.hypot(b.vx, b.vy) : 0;
           if (v > fastest) {
             fastest = v;
-            onWire = b.mode === "wire";
+            onWire = b.mode === "rail";
           }
         }
         sound.roll(fastest, onWire, engine.phase === "play" && !pausedRef.current);
-        const next: Hud = {
-          score: engine.score,
-          ball: engine.ballNo,
-          phase: engine.phase,
-          bumpers: engine.bumperHits,
-          waiting: engine.onPlunger,
-          message: engine.messageText,
-          mission: engine.missionText,
-          rank: engine.rank,
-          progress: engine.progress,
-          extra: engine.extraBalls,
-          tilted: engine.tilted,
-        };
+        const next: Hud = { score: engine.score, ball: engine.ballNo, phase: engine.phase, waiting: engine.onPlunger, rank: engine.rank, message: engine.message };
         const key = JSON.stringify(next);
         if (key !== lastHud) {
           lastHud = key;
@@ -151,7 +131,6 @@ export function GameView({
     return () => {
       loop.stop();
       document.removeEventListener("visibilitychange", onVisibility);
-      view.dispose();
     };
   }, []);
 
@@ -164,18 +143,23 @@ export function GameView({
   const startRef = useRef(start);
   startRef.current = start;
 
-  // Keyboard: flippers, plunger, nudge, pause.
   useEffect(() => {
     const engine = engineRef.current;
     const down = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.closest("dialog"))) return;
-      if (e.code === "F2" || ((e.code === "Enter" || e.code === "Space") && (engine.phase === "attract" || engine.phase === "over") && target?.tagName !== "BUTTON")) {
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.closest?.("dialog"))) return;
+      const idle = engine.phase === "attract" || engine.phase === "over";
+      if (e.code === "F2" || ((e.code === "Enter" || e.code === "Space") && idle && target?.tagName !== "BUTTON")) {
         startRef.current();
         e.preventDefault();
         return;
       }
-      if (engine.phase === "attract" || engine.phase === "over") return;
+      if (idle) {
+        // The flippers still work on an idle table, as they do on a real one.
+        if (LEFT_KEYS.has(e.code)) engine.setFlipper(0, true);
+        else if (RIGHT_KEYS.has(e.code)) engine.setFlipper(1, true);
+        return;
+      }
       if (e.code === "KeyP" || e.code === "Escape" || e.code === "F3") {
         setPaused((p) => !p);
         e.preventDefault();
@@ -243,7 +227,6 @@ export function GameView({
 
   const playing = hud.phase === "play" || hud.phase === "bonus";
   const ballShown = Math.min(hud.ball, BALLS_PER_GAME);
-  const m = hud.mission;
 
   return (
     <div className="app">
@@ -264,7 +247,9 @@ export function GameView({
       </nav>
       <main className="window">
         <div
+          ref={stageRef}
           className="stage"
+          style={{ perspective: `${box.h * EYE}px` }}
           onPointerDown={onPointerDown}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
@@ -272,21 +257,21 @@ export function GameView({
         >
           <canvas
             ref={canvasRef}
-            className="stage-canvas"
+            className="table"
+            style={{ width: box.w, height: box.h, marginLeft: -box.w / 2, transform: `rotateX(${TILT}deg)` }}
             tabIndex={0}
             role="img"
             aria-label={`Pinball table. Score ${fmt.format(hud.score)}, ball ${ballShown} of ${BALLS_PER_GAME}.`}
           />
-          {noWebGL && <p className="sheet">This browser can't draw the 3D table (WebGL is switched off).</p>}
-          {hud.phase === "attract" && !noWebGL && (
-            <div className="sheet">
-              <h2>{GAME_TITLE}</h2>
-              <p>Three balls. Complete missions to climb nine ranks.</p>
-              <button type="button" className="btn" onClick={start} autoFocus>
-                Start game
-              </button>
-              <p className="sheet-keys">Flippers: Z and / &nbsp; Launch: hold Space &nbsp; Nudge: X</p>
-            </div>
+          <p className="strip" aria-hidden="true">
+            <span>Ball {ballShown}</span>
+            <b>{fmt.format(hud.score)}</b>
+            <span>{hud.message || RANKS[hud.rank]}</span>
+          </p>
+          {hud.phase === "attract" && (
+            <button type="button" className="btn start" onClick={start} autoFocus>
+              Start game
+            </button>
           )}
           {hud.phase === "over" && (
             <div className="sheet" role="dialog" aria-labelledby="over-title">
@@ -316,46 +301,9 @@ export function GameView({
           )}
           {playing && hud.waiting && !paused && <p className="touch-hint">Hold the right side, then let go to launch</p>}
         </div>
-
         <aside className="panel" aria-label="Scoreboard">
-         <div className="panel-in">
-          <div className="p-art">
-            <TitleArt />
-            <div className="p-ball">
-              <span>BALL</span>
-              <b>{ballShown}</b>
-            </div>
-          </div>
-          <div className="p-score" aria-live="off">
-            <b className="p-player" title="Player 1">
-              1
-            </b>
-            <output className="p-digits">{fmt.format(hud.score)}</output>
-          </div>
-          <div className={`p-box p-message${hud.tilted ? " p-tilt" : ""}`} role="status">
-            {hud.message}
-          </div>
-          <div className="p-box p-mission">
-            <div className="p-mission-head">
-              <strong>{m.title}</strong>
-              {m.time !== null && (
-                <span className={m.time <= 15 ? "p-time p-time-low" : "p-time"}>
-                  {Math.floor(m.time / 60)}:{String(m.time % 60).padStart(2, "0")}
-                </span>
-              )}
-            </div>
-            <p>{m.detail}</p>
-            <div className="p-rank">
-              <span>{RANKS[hud.rank]}</span>
-              <span className="p-pips" aria-label={`${hud.progress} of ${RING.n} towards the next rank`}>
-                {Array.from({ length: RING.n }, (_, i) => (
-                  <i key={i} className={i < hud.progress ? "on" : undefined} />
-                ))}
-              </span>
-            </div>
-          </div>
+          <canvas ref={panelRef} className="panel-canvas" style={{ aspectRatio: `${PANEL_W} / ${PANEL_H}` }} role="img" aria-label={`Score ${fmt.format(hud.score)}. ${hud.message}`} />
           <div className="p-board">{board}</div>
-         </div>
         </aside>
       </main>
     </div>

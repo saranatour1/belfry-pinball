@@ -1,291 +1,285 @@
 /**
- * The table, in one place. Physics and the 3D view are both built from this file, so what
- * you see is exactly what the ball hits. Units are roughly millimetres: the playfield is
- * 560 wide and 1000 long, y grows towards the player, and the ball is 24 across.
+ * The table, as data. One unit is about a millimetre of a real table, so the ball, the lanes
+ * and the flippers keep real proportions. y grows down the table, towards the player.
+ * Physics, the drawing and the checking tools are all built from this file.
  */
 
-export const W = 560;
-export const H = 1000;
+export const W = 540;
+export const H = 1060;
 export const BALL_R = 12;
+/** Below this line a ball has drained. */
+export const DRAIN_Y = 1046;
 
-/** Centre and radii of the top arch. The channel between the two arcs carries the ball. */
-export const ARCH = { cx: 280, cy: 270, outer: 260, inner: 216 };
+export type Seg = {
+  t: "seg";
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  /** Half thickness of the wall. */
+  r: number;
+  /** Bounciness, 0 to 1. */
+  e: number;
+  tag?: string;
+};
+export type Arc = {
+  t: "arc";
+  cx: number;
+  cy: number;
+  R: number;
+  /** Degrees, counter-clockwise from east as seen on screen, a0 < a1. */
+  a0: number;
+  a1: number;
+  r: number;
+  e: number;
+};
+export type Circ = { t: "circ"; x: number; y: number; r: number; e: number; tag?: string };
+export type Collider = Seg | Arc | Circ;
 
-export type WallKind = "rail" | "guide" | "stop" | "block";
+const METAL = 0.32;
+const RUBBER = 0.62;
 
-/** A run of straight wall. `t` is half its thickness, `e` how bouncy it is. */
-export type Wall = { pts: [number, number][]; t: number; e: number; kind: WallKind; h: number };
-/** A curved wall: part of a circle from angle a0 to a1 (radians, a0 < a1, y down). */
-export type Arc = { cx: number; cy: number; r: number; a0: number; a1: number; t: number; e: number; kind: WallKind; h: number };
-export type Post = { x: number; y: number; r: number; e: number };
-export type Bumper = { x: number; y: number; r: number; kick?: number };
-/** A slingshot: the ball is kicked off the face a-b; the other two sides are plain walls. */
-export type Sling = { a: [number, number]; b: [number, number]; c: [number, number]; nx: number; ny: number };
-/** A target is a short plate; `n` points out of its face. */
-export type Target = { ax: number; ay: number; bx: number; by: number; nx: number; ny: number; bank: "left" | "right" | "drop"; i: number };
-export type Rollover = { x: number; y: number; r: number; id: string };
-/** A one-way wire gate across the arch channel. A ball may only cross in direction (dx, dy). */
-export type Gate = { ax: number; ay: number; bx: number; by: number; dx: number; dy: number };
+const seg = (ax: number, ay: number, bx: number, by: number, r = 3, e = METAL, tag?: string): Seg => ({ t: "seg", ax, ay, bx, by, r, e, tag });
+const post = (x: number, y: number, r = 6, e = RUBBER, tag?: string): Circ => ({ t: "circ", x, y, r, e, tag });
+const line = (pts: number[][], r = 3, e = METAL): Seg[] => pts.slice(1).map((p, i) => seg(pts[i][0], pts[i][1], p[0], p[1], r, e));
 
-const deg = (d: number) => (d * Math.PI) / 180;
-const onArch = (r: number, d: number): [number, number] => [ARCH.cx + r * Math.cos(deg(d)), ARCH.cy + r * Math.sin(deg(d))];
-
-/** The open stretch at the top of the inner arc, where the ball drops into the top lanes. */
-const OPEN_L = 213;
-const OPEN_R = 305;
-
-const [rx, ry] = onArch(ARCH.inner, OPEN_R); // about (408, 87)
-
-export const arcs: Arc[] = [
-  // Outer arch, from the left wall over the top to the shooter lane.
-  { cx: ARCH.cx, cy: ARCH.cy, r: ARCH.outer, a0: deg(180), a1: deg(360), t: 4, e: 0.35, kind: "rail", h: 30 },
-  // Inner arcs: the left one is the inside of the orbit, the right one the inside of the launch channel.
-  { cx: ARCH.cx, cy: ARCH.cy, r: ARCH.inner, a0: deg(180), a1: deg(OPEN_L), t: 3, e: 0.35, kind: "guide", h: 26 },
-  { cx: ARCH.cx, cy: ARCH.cy, r: ARCH.inner, a0: deg(OPEN_R), a1: deg(360), t: 3, e: 0.35, kind: "guide", h: 26 },
+/** The big arch over the top of the table. */
+export const ARCH = { cx: 270, cy: 270, R: 258 };
+export const INNER_R = 216;
+export const onArch = (R: number, deg: number): [number, number] => [
+  ARCH.cx + R * Math.cos((deg * Math.PI) / 180),
+  ARCH.cy - R * Math.sin((deg * Math.PI) / 180),
 ];
 
-/** The bumper pocket in the upper left. */
-export const POCKET = { top: 135, door0: 300, door1: 362 };
-
-/** Flipper pivots and the lower playfield mirror around this line. */
-export const MID = 258;
+/** The lower playfield mirrors about this line. */
+export const MID = 252;
 const mx = (x: number) => 2 * MID - x;
 
-export const walls: Wall[] = [
-  // Outer rails.
-  { pts: [[20, 1012], [20, 270]], t: 4, e: 0.4, kind: "rail", h: 30 },
-  { pts: [[540, 270], [540, 1012]], t: 4, e: 0.4, kind: "rail", h: 30 },
-  // Shooter lane: inner wall and the stop the ball rests on.
-  { pts: [[496, 1012], [496, 270]], t: 3, e: 0.4, kind: "rail", h: 30 },
-  { pts: [[496, 968], [540, 968]], t: 3, e: 0.1, kind: "stop", h: 10 },
+export const LANE_X = 510;
+export const PLUNGER_Y = 1004;
 
-  // The pocket: an upper-left room with its own bumpers. A ball coming over the top with
-  // speed drops in through the gap above the wall stub, and leaves by the door in its
-  // bottom-left corner, which opens onto the orbit lane.
-  { pts: [[156, POCKET.top], [156, 190], [200, 300], [200, 420], [214, 455]], t: 3, e: 0.45, kind: "block", h: 26 },
-  { pts: [[200, 336], [64, POCKET.door1]], t: 3, e: 0.3, kind: "block", h: 26 },
-  { pts: [[64, 270], [64, POCKET.door0]], t: 3, e: 0.45, kind: "block", h: 26 },
-  // Left block below the pocket: the left target face and both ramp rails.
-  { pts: [[140, 348], [140, 420], [128, 450], [93, 506], [88, 503], [64, 440], [64, POCKET.door1]], t: 3, e: 0.45, kind: "block", h: 26 },
+// ---- shapes that are both drawn and collided with --------------------------------------------
 
-  // Right block: right target face, the dock lane and its cup.
-  {
-    pts: [[rx, ry], [404, 190], [386, 400], [420, 488], [425, 487], [448, 430], [448, 276], [455, 264], [489, 264], [496, 276]],
-    t: 3, e: 0.45, kind: "block", h: 26,
-  },
+/** Left structure: the top face holds the banner targets, the lower face the drop targets. */
+export const LEFT_ISLAND = {
+  guideTop: [198, 66],
+  guideBottom: [198, 172],
+  notch: [72, 308],
+  tip: [150, 445],
+  mouthPost: [110, 560],
+  orbitKnee: [54, 430],
+  orbitTop: [54, 270],
+};
 
-  // A small roof behind the drop targets, so nothing can sit on top of the bank.
-  { pts: [[255, 428], [300, 410], [345, 428], [255, 428]], t: 3, e: 0.5, kind: "guide", h: 22 },
+export const SAUCER = { x: 452, y: 374, R: 20, open: 249, half: 75 };
+export const RAMP = {
+  bottom: [318, 562],
+  top: [340, 464],
+  half: 23,
+  /** The raised track: up the ramp, a left turn, then a wire down to the left inlane. */
+  path: [
+    [329, 512],
+    [337, 478],
+    [342, 444],
+    [334, 414],
+    [312, 398],
+    [286, 404],
+    [266, 432],
+    [240, 492],
+    [196, 566],
+    [136, 650],
+    [94, 714],
+    [76, 770],
+  ],
+  /** How much of the track, from its start, climbs. */
+  climb: 120,
+};
 
-  // Top lane guides.
-  { pts: [[216, 118], [216, 188]], t: 7, e: 0.5, kind: "guide", h: 24 },
-  { pts: [[280, 118], [280, 188]], t: 7, e: 0.5, kind: "guide", h: 24 },
-  { pts: [[344, 118], [344, 188]], t: 7, e: 0.5, kind: "guide", h: 24 },
-
-  // Left bottom: the divider between outlane and inlane runs on into the flipper guide.
-  { pts: [[61, 772], [61, 858], [160, 893]], t: 3, e: 0.3, kind: "guide", h: 24 },
-  // Right bottom, mirrored.
-  { pts: [[mx(61), 772], [mx(61), 858], [mx(160), 893]], t: 3, e: 0.3, kind: "guide", h: 24 },
-  // A bump on each side wall. Balls sliding down the wall are turned in towards the
-  // slingshot, and a ball fired up the outlane by the kicker is thrown back across the table.
-  { pts: [[20, 650], [44, 700], [20, 738]], t: 3, e: 0.45, kind: "guide", h: 24 },
-  { pts: [[496, 650], [mx(44), 700], [496, 738]], t: 3, e: 0.45, kind: "guide", h: 24 },
-  // Under the flippers: both sides slope to the drain.
-  { pts: [[20, 935], [218, 1012]], t: 3, e: 0.2, kind: "rail", h: 20 },
-  { pts: [[496, 935], [mx(218), 1012]], t: 3, e: 0.2, kind: "rail", h: 20 },
+export const BUMPERS = [
+  { x: 212, y: 262, r: 24 },
+  { x: 328, y: 262, r: 24 },
+  { x: 270, y: 342, r: 24 },
 ];
 
-export const slings: Sling[] = [
-  { a: [101, 745], b: [148, 852], c: [101, 832], nx: 0, ny: 0 },
-  { a: [mx(101), 745], b: [mx(148), 852], c: [mx(101), 832], nx: 0, ny: 0 },
-];
-for (const s of slings) {
-  // The face normal points away from the third corner.
-  const dx = s.b[0] - s.a[0];
-  const dy = s.b[1] - s.a[1];
-  const len = Math.hypot(dx, dy);
-  let nx = dy / len;
-  let ny = -dx / len;
-  if ((s.c[0] - s.a[0]) * nx + (s.c[1] - s.a[1]) * ny > 0) {
-    nx = -nx;
-    ny = -ny;
-  }
-  s.nx = nx;
-  s.ny = ny;
-}
+export const TOP_LANES = [222, 270, 318].map((x) => ({ x, y: 142 }));
+const GUIDES = [198, 246, 294, 342];
 
-export const posts: Post[] = [
-  // Lane dividers and slingshot corners.
-  { x: 61, y: 772, r: 6, e: 0.6 },
-  { x: mx(61), y: 772, r: 6, e: 0.6 },
-  ...slings.flatMap((s) => [s.a, s.b, s.c].map(([x, y]) => ({ x, y, r: 5, e: 0.6 }))),
-  // Tips of the two blocks and the ramp mouth.
-  { x: 91, y: 507, r: 6, e: 0.6 },
-  { x: 423, y: 490, r: 6, e: 0.6 },
-  { x: 214, y: 455, r: 5, e: 0.6 },
-  { x: 128, y: 450, r: 5, e: 0.6 },
-  { x: 386, y: 400, r: 5, e: 0.6 },
-  // Pocket: the top of the wall stub and both sides of the door.
-  { x: 156, y: POCKET.top, r: 5, e: 0.6 },
-  { x: 64, y: POCKET.door0, r: 5, e: 0.6 },
-];
-
-export const bumpers: Bumper[] = [
-  { x: 256, y: 272, r: 24 },
-  { x: 344, y: 272, r: 24 },
-  { x: 300, y: 348, r: 24 },
-  // The pocket's own group.
-  { x: 146, y: 222, r: 16, kick: 0.55 },
-  { x: 120, y: 292, r: 16, kick: 0.55 },
-];
-
-function plate(ax: number, ay: number, bx: number, by: number, towards: [number, number], bank: Target["bank"], i: number): Target {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len = Math.hypot(dx, dy);
-  let nx = dy / len;
-  let ny = -dx / len;
-  if ((towards[0] - ax) * nx + (towards[1] - ay) * ny < 0) {
-    nx = -nx;
-    ny = -ny;
-  }
-  return { ax, ay, bx, by, nx, ny, bank, i };
-}
-
-/** Three plates along a wall face, standing a little proud of it. */
-function bank(a: [number, number], b: [number, number], towards: [number, number], name: "left" | "right"): Target[] {
-  const out: Target[] = [];
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy);
-  for (let i = 0; i < 3; i++) {
-    const c = 0.19 + i * 0.31;
-    const half = Math.min(11, len * 0.13) / len;
-    const p = plate(a[0] + dx * (c - half), a[1] + dy * (c - half), a[0] + dx * (c + half), a[1] + dy * (c + half), towards, name, i);
-    // Stand 5 off the wall.
-    p.ax += p.nx * 5; p.ay += p.ny * 5; p.bx += p.nx * 5; p.by += p.ny * 5;
-    out.push(p);
-  }
-  return out;
-}
-
-export const targets: Target[] = [
-  ...bank([128, 450], [93, 506], [300, 900], "left"),
-  ...bank([386, 400], [420, 488], [220, 900], "right"),
-];
-
-/** Drop targets across the middle, facing the player. */
-export const drops: Target[] = [0, 1, 2].map((i) => plate(259 + i * 28, 436, 285 + i * 28, 436, [300, 900], "drop", i));
-
-export const TOP_LANES = [184, 248, 312, 376];
-export const rollovers: Rollover[] = [
-  ...TOP_LANES.map((x, i) => ({ x, y: 156, r: 13, id: `top${i}` })),
-  { x: 41, y: 830, r: 13, id: "outL" },
-  { x: 81, y: 800, r: 13, id: "inL" },
-  { x: mx(81), y: 800, r: 13, id: "inR" },
-  { x: mx(41), y: 830, r: 13, id: "outR" },
-];
-
-const [glax, glay] = onArch(ARCH.inner, OPEN_L);
-const [glbx, glby] = onArch(ARCH.outer, OPEN_L);
-const [grax, gray] = onArch(ARCH.inner, OPEN_R);
-const [grbx, grby] = onArch(ARCH.outer, OPEN_R);
-export const gates: Gate[] = [
-  // Left gate: the orbit may come up through it, nothing goes back down.
-  { ax: glax, ay: glay, bx: glbx, by: glby, dx: Math.cos(deg(OPEN_L + 90)), dy: Math.sin(deg(OPEN_L + 90)) },
-  // Right gate: a launched ball passes, nothing falls into the shooter lane.
-  { ax: grax, ay: gray, bx: grbx, by: grby, dx: Math.cos(deg(OPEN_R - 90)), dy: Math.sin(deg(OPEN_R - 90)) },
-];
-
-/** Orbit spinner: a ball crossing this height inside the left lane spins it. */
-export const SPINNER = { x: 42.5, y: 400, half: 17 };
-/** The dock: a saucer at the top of the right lane. */
-export const DOCK = { x: 472, y: 292, r: 13 };
-/** Outlane kickers. When lit they fire the ball straight back up the wall. */
-export const KICKBACKS = [
-  { x: 41, y: 905, lane: 58 },
-  { x: mx(41), y: 905, lane: mx(58) },
-];
-export const PLUNGER = { x: 517.5, y: 953 };
-
+export const FLIPPER = { len: 74, rBase: 9.5, rTip: 6, rest: 28, up: -30 };
 export const FLIPPERS = [
-  { x: 170, y: 905, len: 72, r0: 10, r1: 6, rest: deg(30), up: deg(-27), dir: -1 },
-  { x: mx(170), y: 905, len: 72, r0: 10, r1: 6, rest: deg(150), up: deg(207), dir: 1 },
+  { x: MID - 85, y: 925, side: 1 },
+  { x: MID + 85, y: 925, side: -1 },
 ];
 
-/**
- * The wire ramp. A ball that gets up the mouth rides this path above the table and is set
- * down in the right inlane. Points are [x, y, height].
- */
-export const RAMP_MOUTH = { x0: 152, x1: 188, y: 372 };
-const WIRE_X = 435;
-function buildRamp(): [number, number, number][] {
-  const p: [number, number, number][] = [];
-  const top = 54;
-  p.push([170, 372, 21.6], [170, 330, 37.8], [170, 288, top]);
-  for (let a = 190; a <= 270; a += 10) p.push([230 + 60 * Math.cos(deg(a)), 288 + 60 * Math.sin(deg(a)), top]);
-  p.push([WIRE_X - 60, 228, top - 4]);
-  for (let a = 280; a <= 360; a += 10) p.push([WIRE_X - 60 + 60 * Math.cos(deg(a)), 288 + 60 * Math.sin(deg(a)), top - 5]);
-  p.push([WIRE_X, 520, top - 12], [WIRE_X, 690, top - 20], [WIRE_X, 722, 14], [WIRE_X, 742, 0]);
-  return p;
-}
-export const RAMP = buildRamp();
-/** The dock pops the ball straight up onto the same wire, which carries it to the right inlane. */
-export const DOCK_WIRE: [number, number, number][] = [
-  [472, 292, 0], [472, 292, 46], [458, 320, 47], [WIRE_X, 356, 47],
-  ...RAMP.filter((p) => p[0] === WIRE_X && p[1] > 356),
-];
+const SLING_L = { a: [96, 770], b: [96, 846], c: [150, 868] };
+export const SLINGS = [SLING_L, { a: [mx(96), 770], b: [mx(96), 846], c: [mx(150), 868] }];
 
-/** Lamps set into the playfield. The rules switch them by id; the view draws them. */
-export type Lamp = { id: string; x: number; y: number; shape: "dot" | "arrow" | "bar"; color: string; rot?: number; size?: number; label?: string };
-const ring = (n: number, cx: number, cy: number, r: number, id: string, color: string): Lamp[] =>
-  Array.from({ length: n }, (_, i) => {
-    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
-    return { id: `${id}${i}`, x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), shape: "dot" as const, color, size: 8 };
+/** Targets sit on a face; each is a short wall that scores, and drop targets vanish when hit. */
+function along(a: number[], b: number[], n: number, margin: number, gap: number) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = (b[0] - a[0]) / len;
+  const uy = (b[1] - a[1]) / len;
+  const each = (len - 2 * margin - gap * (n - 1)) / n;
+  return Array.from({ length: n }, (_, i) => {
+    const s0 = margin + i * (each + gap);
+    return { ax: a[0] + ux * s0, ay: a[1] + uy * s0, bx: a[0] + ux * (s0 + each), by: a[1] + uy * (s0 + each) };
   });
+}
+/** Push a target off its wall, towards the side the ball comes from. */
+function proud<T extends { ax: number; ay: number; bx: number; by: number }>(t: T, nx: number, ny: number, d: number): T {
+  return { ...t, ax: t.ax + nx * d, ay: t.ay + ny * d, bx: t.bx + nx * d, by: t.by + ny * d };
+}
+const I = LEFT_ISLAND;
+// Normals of the two faces, pointing into the playfield.
+const bannerN = [0.74, 0.68];
+const dropN = [0.945, 0.329];
+export const BANNERS = along(I.guideBottom, I.notch, 3, 22, 14).map((t) => proud(t, bannerN[0], bannerN[1], 5));
+export const DROPS = along(I.mouthPost, I.tip, 3, 12, 6).map((t) => proud(t, dropN[0], dropN[1], 6));
 
-export const RING = { x: MID, y: 700, r: 78, n: 12 };
-export const lamps: Lamp[] = [
-  ...TOP_LANES.map((x, i) => ({ id: `top${i}`, x, y: 208, shape: "dot" as const, color: "#ffd24a", size: 9, label: "STAR"[i] })),
-  ...ring(RING.n, RING.x, RING.y, RING.r, "prog", "#4ff0c8"),
-  ...ring(3, RING.x, RING.y, 34, "mis", "#ff5fa8").map((l, i) => ({ ...l, size: 10, x: RING.x - 36 + i * 36, y: RING.y })),
-  ...drops.map((d, i) => ({ id: `drop${i}`, x: (d.ax + d.bx) / 2, y: 462, shape: "arrow" as const, color: "#ff5fa8", rot: 0, size: 9 })),
-  { id: "ramp", x: 184, y: 500, shape: "arrow", color: "#58c8ff", rot: -16, size: 15 },
-  { id: "orbit", x: 60, y: 548, shape: "arrow", color: "#b68cff", rot: -6, size: 15 },
-  { id: "dock", x: 452, y: 536, shape: "arrow", color: "#ffb43a", rot: 10, size: 15 },
-  ...[0, 1, 2].map((i) => ({ id: `orb${i}`, x: SPINNER.x, y: 360 - i * 34, shape: "dot" as const, color: "#b68cff", size: 6 })),
-  ...[0, 1, 2].map((i) => ({ id: `dk${i}`, x: DOCK.x, y: 440 - i * 34, shape: "dot" as const, color: "#ffb43a", size: 6 })),
-  ...[0, 1, 2].map((i) => ({ id: `rc${i}`, x: 180 - i * 4, y: 478 - i * 13, shape: "dot" as const, color: "#58c8ff", size: 5 })),
-  { id: "extra", x: 432, y: 600, shape: "dot", color: "#ff5a4a", size: 8 },
-  { id: "multi", x: 444, y: 630, shape: "dot", color: "#58ff7a", size: 8 },
-  ...targets.map((t) => ({
-    id: `${t.bank}${t.i}`,
-    x: (t.ax + t.bx) / 2 + t.nx * 20,
-    y: (t.ay + t.by) / 2 + t.ny * 20,
-    shape: "dot" as const,
-    color: t.bank === "left" ? "#58c8ff" : "#ffb43a",
-    size: 7,
-  })),
-  { id: "kickL", x: 41, y: 872, shape: "arrow", color: "#ffe14a", rot: 0, size: 11 },
-  { id: "kickR", x: mx(41), y: 872, shape: "arrow", color: "#ffe14a", rot: 0, size: 11 },
-  { id: "inL", x: 81, y: 826, shape: "dot", color: "#58c8ff", size: 7 },
-  { id: "inR", x: mx(81), y: 826, shape: "dot", color: "#58c8ff", size: 7 },
-  ...[2, 3, 4, 5].map((m, i) => ({ id: `x${m}`, x: MID - 63 + i * 42, y: 585, shape: "dot" as const, color: "#ff8a3a", size: 10, label: `${m}X` })),
-  { id: "save", x: MID, y: 968, shape: "dot", color: "#58ff7a", size: 11 },
+export const SPINNER = { x: 33, y: 352, half: 17 };
+
+// ---- colliders ----------------------------------------------------------------------------------
+
+function build(): Collider[] {
+  const c: Collider[] = [];
+  const A = ARCH;
+  // Outer shell.
+  c.push({ t: "arc", cx: A.cx, cy: A.cy, R: A.R, a0: 0, a1: 180, r: 2, e: 0.2 });
+  c.push(...line([[12, 270], [12, 430], [75, 600], [58, 745], [12, 745], [12, 975], [150, 1036]]));
+  c.push(...line([[528, 270], [528, H]]));
+  c.push(...line([[492, 330], [492, H]]));
+  c.push(...line([[492, 430], [mx(75), 600], [mx(58), 745], [492, 745]]));
+  c.push(...line([[492, 975], [mx(150), 1036]]));
+  c.push(post(492, 330, 4, METAL));
+  // Inner guides under the arch, and the top lanes.
+  const [lx, ly] = onArch(INNER_R, 109.5);
+  const [rx, ry] = onArch(INNER_R, 70.5);
+  c.push({ t: "arc", cx: A.cx, cy: A.cy, R: INNER_R, a0: 109.5, a1: 180, r: 3, e: METAL });
+  c.push({ t: "arc", cx: A.cx, cy: A.cy, R: INNER_R, a0: 25, a1: 70.5, r: 3, e: METAL });
+  c.push(post(...onArch(INNER_R, 25), 5));
+  c.push(seg(lx, ly, 198, 172, 3), seg(rx, ry, 342, 172, 3));
+  c.push(seg(246, 112, 246, 172, 4), seg(294, 112, 294, 172, 4));
+  c.push(post(342, 172, 5));
+  // Left structure.
+  c.push(...line([I.orbitTop, I.orbitKnee, I.mouthPost]));
+  c.push(...line([I.guideBottom, I.notch, I.tip, I.mouthPost]));
+  c.push(post(I.mouthPost[0], I.mouthPost[1], 7), post(I.tip[0], I.tip[1], 6));
+  // Ramp entrance: two walls and a roof behind them, so nothing rolls in from above.
+  const [bx, by] = RAMP.bottom;
+  const [tx, ty] = RAMP.top;
+  const len = Math.hypot(tx - bx, ty - by);
+  const px = (-(ty - by) / len) * RAMP.half;
+  const py = ((tx - bx) / len) * RAMP.half;
+  c.push(seg(bx - px, by - py, tx - px, ty - py), seg(bx + px, by + py, tx + px, ty + py));
+  c.push(post(bx - px, by - py, 6), post(bx + px, by + py, 6));
+  c.push(...line([[tx - px, ty - py], [tx + 4, ty - 30], [tx + px, ty + py]]));
+  // The dungeon cup: a horseshoe that opens towards the left flipper.
+  const S = SAUCER;
+  const a0 = S.open + S.half - 360;
+  const a1 = S.open - S.half;
+  c.push({ t: "arc", cx: S.x, cy: S.y, R: S.R, a0, a1, r: 3, e: 0.12 });
+  const end = (deg: number): [number, number] => [S.x + S.R * Math.cos((deg * Math.PI) / 180), S.y - S.R * Math.sin((deg * Math.PI) / 180)];
+  c.push(post(...end(a0), 4, 0.2), post(...end(a1), 4, 0.2));
+  c.push(seg(492, 330, 426, 362, 3), seg(...end(a0), 492, 412, 3));
+  // Lower playfield: lane dividers, flipper feeds and slingshots, mirrored.
+  for (const f of [(x: number) => x, mx]) {
+    c.push(post(f(53), 790, 6));
+    c.push(...line([[f(53), 790], [f(53), 872], [f(158), 917]]));
+    const s = SLING_L;
+    c.push(seg(f(s.a[0]), s.a[1], f(s.b[0]), s.b[1]), seg(f(s.b[0]), s.b[1], f(s.c[0]), s.c[1]));
+    c.push(post(f(s.a[0]), s.a[1], 6), post(f(s.b[0]), s.b[1], 6), post(f(s.c[0]), s.c[1], 6));
+  }
+  SLINGS.forEach((s, i) => c.push(seg(s.a[0], s.a[1], s.c[0], s.c[1], 3, 0.5, "sling" + i)));
+  BUMPERS.forEach((b, i) => c.push(post(b.x, b.y, b.r, 0.5, "bumper" + i)));
+  BANNERS.forEach((t, i) => c.push(seg(t.ax, t.ay, t.bx, t.by, 3, 0.45, "banner" + i)));
+  DROPS.forEach((t, i) => c.push(seg(t.ax, t.ay, t.bx, t.by, 3, 0.3, "drop" + i)));
+  return c;
+}
+export const COLLIDERS = build();
+export { GUIDES };
+
+/** The gate at the top of the shooter lane: a ball going up passes, a ball coming back does not. */
+export const GATE = { ax: 492, ay: 330, bx: 528, by: 296 };
+/** A second gate where the arch meets the left orbit: a launched ball stops here and drops into the top lanes, an orbit shot coming the other way swings it open. */
+export const ORBIT_GATE = { ax: onArch(ARCH.R, 108)[0], ay: onArch(ARCH.R, 108)[1], bx: onArch(INNER_R, 108)[0], by: onArch(INNER_R, 108)[1] };
+export const GATES = [GATE, ORBIT_GATE];
+
+// ---- switches the ball rolls over -----------------------------------------------------------------
+
+export type Sensor = { id: string; x: number; y: number; r: number };
+export const SENSORS: Sensor[] = [
+  ...TOP_LANES.map((l, i) => ({ id: "lane" + i, x: l.x, y: l.y, r: 14 })),
+  { id: "inL", x: 74, y: 822, r: 14 },
+  { id: "inR", x: mx(74), y: 822, r: 14 },
+  { id: "outL", x: 32, y: 850, r: 16 },
+  { id: "outR", x: mx(32), y: 850, r: 16 },
+  { id: "orbitTop", x: 33, y: 290, r: 17 },
+  { id: "orbitLow", x: 52, y: 470, r: 17 },
+  { id: "feed", x: 508, y: 250, r: 17 },
+  { id: "star", x: 458, y: 520, r: 13 },
+  { id: "ramp", x: 334, y: 492, r: 16 },
 ];
 
-function arcPts(r: number, d0: number, d1: number, n = 14): [number, number][] {
-  return Array.from({ length: n + 1 }, (_, i) => onArch(r, d0 + ((d1 - d0) * i) / n));
+// ---- lamps ----------------------------------------------------------------------------------------
+
+export type Lamp = { id: string; x: number; y: number; shape: "dot" | "big" | "arrow" | "tri" | "bar"; color: string; rot?: number; label?: string; size?: number };
+export const RING = { x: MID, y: 742, r: 52, n: 12 };
+
+const AMBER = "#ffb02e";
+const RED = "#ff4b3e";
+const GREEN = "#45e07a";
+const BLUE = "#4db8ff";
+const WHITE = "#fff3d6";
+const VIOLET = "#c47bff";
+
+function lamps(): Lamp[] {
+  const l: Lamp[] = [];
+  TOP_LANES.forEach((t, i) => l.push({ id: "lane" + i, x: t.x, y: t.y + 4, shape: "big", color: AMBER, label: "KEY"[i] }));
+  for (let i = 0; i < RING.n; i++) {
+    const a = (i / RING.n) * Math.PI * 2 - Math.PI / 2;
+    l.push({ id: "seat" + i, x: RING.x + RING.r * Math.cos(a), y: RING.y + RING.r * Math.sin(a), shape: "dot", color: i % 3 === 0 ? RED : AMBER, size: 9 });
+  }
+  l.push({ id: "quest", x: RING.x, y: RING.y, shape: "big", color: VIOLET, size: 17, label: "QUEST" });
+  // Shot arrows, each pointing along its shot.
+  l.push({ id: "aOrbit", x: 122, y: 634, shape: "arrow", color: GREEN, rot: -32 });
+  l.push({ id: "aOrbit2", x: 104, y: 606, shape: "tri", color: GREEN, rot: -32 });
+  l.push({ id: "aDrop", x: 186, y: 560, shape: "arrow", color: RED, rot: -22 });
+  l.push({ id: "aRamp", x: 306, y: 628, shape: "arrow", color: BLUE, rot: 12 });
+  l.push({ id: "aRamp2", x: 312, y: 598, shape: "tri", color: BLUE, rot: 12 });
+  l.push({ id: "aCup", x: 396, y: 520, shape: "arrow", color: VIOLET, rot: 20 });
+  l.push({ id: "aBanner", x: 196, y: 420, shape: "arrow", color: AMBER, rot: -14 });
+  l.push({ id: "extra", x: 414, y: 468, shape: "big", color: RED, size: 11, label: "EXTRA BALL" });
+  l.push({ id: "multi", x: 428, y: 428, shape: "big", color: GREEN, size: 11, label: "SIEGE" });
+  [2, 3, 4, 5].forEach((m, i) => l.push({ id: "x" + m, x: 204 + i * 32, y: 668, shape: "big", color: WHITE, size: 11, label: m + "X" }));
+  DROPS.forEach((t, i) => l.push({ id: "drop" + i, x: (t.ax + t.bx) / 2 + 24, y: (t.ay + t.by) / 2 + 9, shape: "dot", color: RED, size: 8 }));
+  BANNERS.forEach((t, i) => l.push({ id: "banner" + i, x: (t.ax + t.bx) / 2 + 17, y: (t.ay + t.by) / 2 + 16, shape: "dot", color: AMBER, size: 8 }));
+  l.push({ id: "inL", x: 74, y: 824, shape: "bar", color: BLUE }, { id: "inR", x: mx(74), y: 824, shape: "bar", color: BLUE });
+  l.push({ id: "outL", x: 32, y: 852, shape: "bar", color: RED }, { id: "outR", x: mx(32), y: 852, shape: "bar", color: RED });
+  l.push({ id: "again", x: MID, y: 968, shape: "big", color: RED, size: 13, label: "SHOOT AGAIN" });
+  l.push({ id: "spin", x: 33, y: 392, shape: "tri", color: GREEN, rot: 0 });
+  [0, 1, 2].forEach((i) => l.push({ id: "orb" + i, x: 33, y: 318 - i * 30 + 0, shape: "dot", color: GREEN, size: 7 }));
+  l.push({ id: "star", x: 458, y: 520, shape: "big", color: WHITE, size: 10 });
+  l.push({ id: "feed", x: 508, y: 250, shape: "dot", color: WHITE, size: 7 });
+  [0, 1, 2].forEach((i) => l.push({ id: "rampN" + i, x: 372 + i * 9, y: 548 - i * 26, shape: "dot", color: BLUE, size: 7 }));
+  BUMPERS.forEach((b, i) => l.push({ id: "bumper" + i, x: b.x, y: b.y, shape: "dot", color: WHITE, size: 0 }));
+  BUMPERS.forEach((b) => { for (let i = 0; i < 10; i++) l.push({ id: "gi", x: b.x + 36 * Math.cos((i / 10) * 6.283), y: b.y + 36 * Math.sin((i / 10) * 6.283), shape: "dot", color: i % 2 ? AMBER : RED, size: 3.6 }); });
+  // General lighting: small bulbs along the arch and the lower walls, used by the light shows.
+  for (let d = 196; d >= 110; d -= 14) l.push({ id: "gi", x: onArch(237, d)[0], y: onArch(237, d)[1], shape: "dot", color: WHITE, size: 5 });
+  for (let d = 70; d >= 28; d -= 14) l.push({ id: "gi", x: onArch(237, d)[0], y: onArch(237, d)[1], shape: "dot", color: WHITE, size: 5 });
+  for (const f of [(x: number) => x, mx]) {
+    for (let i = 0; i < 4; i++) l.push({ id: "gi", x: f(110 + i * 9), y: 792 + i * 17, shape: "dot", color: WHITE, size: 5 });
+    for (let i = 0; i < 4; i++) l.push({ id: "gi", x: f(84 - i * 3.6), y: 630 + i * 30, shape: "dot", color: AMBER, size: 5 });
+  }
+  return l;
 }
-/** The two solid blocks as closed outlines, for the view to cap with plastics. */
-export const blocks: [number, number][][] = [
-  [[200, 336], [200, 345], [140, 345], [140, 420], [128, 450], [93, 506], [88, 503], [64, 440], [64, POCKET.door1]],
-  [...arcPts(ARCH.inner, OPEN_R, 360), [496, 276], [489, 264], [455, 264], [448, 276], [448, 430], [425, 487], [420, 488], [386, 400], [404, 190]],
-];
-/** The ramp's floor: a ball in the mouth climbs from the table up to the wire. */
-export const RAMP_FLOOR = { x0: 140, x1: 200, y0: 428, y1: 288, top: 54 };
-export function rampLift(x: number, y: number) {
-  const f = RAMP_FLOOR;
-  if (x < f.x0 || x > f.x1 || y > f.y0 || y < RAMP_MOUTH.y - 2) return 0;
-  return ((f.y0 - y) / (f.y0 - f.y1)) * f.top;
-}
+export const LAMPS = lamps();
+
+/** Solid areas no ball can be in: drawn as raised plastics, and skipped by the checking tools. */
+export const SOLIDS = (() => {
+  const leftIsland: number[][] = [];
+  for (let d = 109.5; d <= 180; d += 5) leftIsland.push(onArch(INNER_R, d));
+  leftIsland.push(I.orbitTop, I.orbitKnee, I.mouthPost, I.tip, I.notch, I.guideBottom);
+  const sideBlockL = [[12, 430], [75, 600], [58, 745], [12, 745]];
+  const sideBlockR = sideBlockL.map(([x, y]) => [x === 12 ? 492 : mx(x), y]);
+  const cupFill = [[492, 330], [426, 362], [SAUCER.x - 20, SAUCER.y], [SAUCER.x + 16, SAUCER.y + 12], [492, 412]];
+  return { leftIsland, sideBlockL, sideBlockR, cupFill, slingL: [SLINGS[0].a, SLINGS[0].b, SLINGS[0].c], slingR: [SLINGS[1].a, SLINGS[1].b, SLINGS[1].c] };
+})();
