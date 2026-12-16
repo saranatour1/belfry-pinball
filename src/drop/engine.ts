@@ -65,6 +65,27 @@ export interface Slime {
 
 const SLIME_DRAG = 3.2;
 
+/** A patch of glue: the ball sticks fast, and only mashing Space works it loose. */
+export interface Glue {
+  x: number;
+  y: number;
+  r: number;
+  seed: number;
+}
+/** Presses it takes to break free, and how fast the struggle fades between presses. */
+export const GLUE_NEED = 24;
+const GLUE_DECAY = 4.5;
+/** The ball stuck in glue: where it sits, and how far its struggle has got. */
+export interface Stuck {
+  glue: Glue;
+  x: number;
+  y: number;
+  meter: number;
+  /** Seconds since the last press, for the jiggle. */
+  kick: number;
+  time: number;
+}
+
 /**
  * The ramps: a curved lane in each top corner, between the rounded wall and an inner rail.
  * Given for the left one; the right one is its mirror image.
@@ -89,6 +110,8 @@ export interface Turbine {
   dir: -1 | 1;
   wind: { x0: number; x1: number; y0: number; y1: number };
   force: number;
+  /** A fan set into the side wall: it only blows, with no blades for the ball to hit. */
+  wall?: boolean;
 }
 
 function turbine(x: number, y: number, len: number, dir: -1 | 1, reach: number): Turbine {
@@ -96,6 +119,14 @@ function turbine(x: number, y: number, len: number, dir: -1 | 1, reach: number):
   const x1 = dir < 0 ? x - len : x + len + reach;
   return { x, y, len, r: 3.5, omega: 5 * -dir, angle: 0, hit: 9, dir, wind: { x0, x1, y0: y - 18, y1: y + 18 }, force: 520 };
 }
+
+/** A fan in the left (dir 1) or right (dir -1) wall, blowing across the field. */
+function wallFan(y: number, dir: -1 | 1): Turbine {
+  const x = dir > 0 ? 6 : FIELD - 6;
+  return { ...turbine(x, y, 10, dir, 200), wall: true, omega: 11 * -dir, force: 560 };
+}
+/** Heights a wall fan may sit at: clear of the ramps, the gates, the wall targets and the guides. */
+const WALL_FAN_YS: Record<"-1" | "1", [number, number]> = { "1": [292, 396], "-1": [124, 232] };
 
 /** A magnet: pulls the ball toward its center, never hard enough to hold it against gravity. */
 export interface Magnet { x: number; y: number; r: number; pull: number }
@@ -388,6 +419,11 @@ export class Game {
   windy = false;
   /** Whether the ball is in slime right now. */
   slimed = false;
+  glues: Glue[] = [];
+  /** Set while the ball is stuck in glue. */
+  stuck: Stuck | null = null;
+  /** Seconds before glue can grab the ball again, after it breaks free. */
+  private glueCool = 0;
   /** Floating score numbers, for show. */
   pops: { x: number; y: number; points: number; life: number }[] = [];
   /** Expanding hit marks, for show. Bigger points make bigger rings. */
@@ -570,47 +606,6 @@ export class Game {
       free.delete(`${lt[0]},${lt[1]}`);
     }
 
-    this.slimes = [...this.mapSlimes];
-    // Keep random extras off the wave's own slime.
-    for (const sl of this.mapSlimes) take(Math.floor(sl.x / CELL), Math.floor(sl.y / CELL));
-    if (r() < 0.6) {
-      for (const [c, row] of shuffled) {
-        if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
-        const p = center(c, row);
-        if (!clearOfBall(p)) continue;
-        this.slimes.push({ ...p, r: 30, seed: Math.floor(r() * 1e9) });
-        take(c, row);
-        break;
-      }
-    }
-
-    // Two or three more turbines, each on an empty patch, blowing toward the middle.
-    this.turbines = [this.turbines[0]];
-    const wantT = 2 + Math.floor(r() * 2);
-    for (const [c, row] of shuffled) {
-      if (this.turbines.length > wantT) break;
-      // It needs its own cell and the four around it, so the blades have room to turn.
-      const open = cellFree(c, row) && cellFree(c - 1, row) && cellFree(c + 1, row) && cellFree(c, row - 1) && cellFree(c, row + 1);
-      if (!open || row > 8) continue;
-      const p = center(c, row);
-      if (!clearOfBall(p) || this.turbines.some((t) => Math.abs(t.y - p.y) < 36)) continue;
-      const dir = p.x < FIELD / 2 ? 1 : -1;
-      this.turbines.push(turbine(p.x, p.y, 17, dir, 150));
-      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) take(c + dc, row + dr);
-    }
-
-    this.bumpers = [];
-    const wantB = 2 + Math.floor(r() * 2);
-    for (const [c, row] of shuffled) {
-      if (this.bumpers.length >= wantB) break;
-      // A bumper needs its four neighbors empty, so the ball can't wedge beside it.
-      if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
-      const p = center(c, row);
-      if (!clearOfBall(p)) continue;
-      this.bumpers.push({ ...p, r: 15, flash: 0, cool: 0 });
-      take(c, row);
-    }
-
     this.ropes = [];
     const wantR = 1 + Math.floor(r() * 2);
     for (const [c, row] of shuffled) {
@@ -637,6 +632,66 @@ export class Game {
       this.ropes.push({ a, b, t: 0.5, nx: 0, ny: 1, bend: 0, since: 9 });
       for (const [cc, rr] of cells) take(cc, rr);
     }
+
+    // Fans: one in each side wall, then two or three more turbines on empty patches, blowing toward the middle.
+    this.turbines = [this.turbines[0]];
+    // A fan in each side wall, at a new height every ball.
+    for (const dir of [1, -1] as const) {
+      const [lo, hi] = WALL_FAN_YS[String(dir) as "1" | "-1"];
+      this.turbines.push(wallFan(lo + r() * (hi - lo), dir));
+    }
+    const fixedCount = this.turbines.length;
+    const wantT = fixedCount + 2 + Math.floor(r() * 2);
+    for (const [c, row] of shuffled) {
+      if (this.turbines.length >= wantT) break;
+      // It needs its own cell and one clear neighbor on each side, across or up and down, so the blades have room to turn.
+      const open = cellFree(c, row) && ((cellFree(c - 1, row) && cellFree(c + 1, row)) || (cellFree(c, row - 1) && cellFree(c, row + 1)));
+      if (!open || row > 8) continue;
+      const p = center(c, row);
+      if (!clearOfBall(p) || this.turbines.some((t) => !t.wall && Math.abs(t.y - p.y) < 36)) continue;
+      const dir = p.x < FIELD / 2 ? 1 : -1;
+      this.turbines.push(turbine(p.x, p.y, 17, dir, 150));
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) take(c + dc, row + dr);
+    }
+
+    this.slimes = [...this.mapSlimes];
+    // Keep random extras off the wave's own slime.
+    for (const sl of this.mapSlimes) take(Math.floor(sl.x / CELL), Math.floor(sl.y / CELL));
+    if (r() < 0.6) {
+      for (const [c, row] of shuffled) {
+        if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
+        const p = center(c, row);
+        if (!clearOfBall(p)) continue;
+        this.slimes.push({ ...p, r: 30, seed: Math.floor(r() * 1e9) });
+        take(c, row);
+        break;
+      }
+    }
+
+    // One or two glue patches, each on a cell of its own, away from the ball.
+    this.glues = [];
+    const wantG = 1 + (r() < 0.5 ? 1 : 0);
+    for (const [c, row] of shuffled) {
+      if (this.glues.length >= wantG) break;
+      if (!cellFree(c, row) || row < 3 || row > 8) continue;
+      const p = center(c, row);
+      if (!clearOfBall(p) || this.glues.some((gl) => Math.hypot(gl.x - p.x, gl.y - p.y) < 120)) continue;
+      this.glues.push({ ...p, r: 20, seed: Math.floor(r() * 1e9) });
+      take(c, row);
+    }
+
+    this.bumpers = [];
+    const wantB = 2 + Math.floor(r() * 2);
+    for (const [c, row] of shuffled) {
+      if (this.bumpers.length >= wantB) break;
+      // A bumper needs its four neighbors empty, so the ball can't wedge beside it.
+      if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
+      const p = center(c, row);
+      if (!clearOfBall(p)) continue;
+      this.bumpers.push({ ...p, r: 15, flash: 0, cool: 0 });
+      take(c, row);
+    }
+
   }
 
   private shuffle(n: number) {
@@ -685,11 +740,34 @@ export class Game {
       }
       this.phase = "play";
       this.stillT = 0;
+      this.stuck = null;
+      this.glueCool = 0;
       this.events.push({ type: "drop" });
       this.say(`Ball ${this.ballNo} ${this.mode === "shoot" ? "shot" : "dropped"}`);
+    } else if (this.phase === "play" && this.stuck) {
+      this.struggle();
     } else if (this.phase === "over") {
       this.reset();
     }
+  }
+
+  /** One press against the glue. Enough of them, fast enough, and the ball tears loose. */
+  struggle() {
+    const st = this.stuck;
+    if (!st) return;
+    st.meter += 1;
+    st.kick = 0;
+    if (st.meter < GLUE_NEED) return;
+    const b = this.ball;
+    const a = ((-90 + (this.rand() * 2 - 1) * 40) * Math.PI) / 180;
+    b.vx = Math.cos(a) * 480;
+    b.vy = Math.sin(a) * 480;
+    this.stuck = null;
+    this.glueCool = 1;
+    this.stillT = 0;
+    this.add(400);
+    this.events.push({ type: "gate" });
+    this.say("Broke free");
   }
 
   reset() {
@@ -771,6 +849,13 @@ export class Game {
       rp.bend *= Math.exp(-5 * dt);
     }
     if (this.gateCool > 0) this.gateCool -= dt;
+    if (this.glueCool > 0) this.glueCool -= dt;
+    if (this.stuck) {
+      const st = this.stuck;
+      st.time += dt;
+      st.kick += dt;
+      st.meter = Math.max(0, st.meter - GLUE_DECAY * dt);
+    }
 
     // The slider sweeps back and forth across the lower field.
     const s = this.slider;
@@ -797,7 +882,7 @@ export class Game {
       if (b.trail.length > 10) b.trail.shift();
       // Nudge a ball that has come to rest somewhere it can't leave.
       const sp = Math.hypot(b.vx, b.vy);
-      if (sp < 18 && !this.paddles.some((p) => p.pressed)) this.stillT += dt;
+      if (sp < 18 && !this.stuck && !this.paddles.some((p) => p.pressed)) this.stillT += dt;
       else this.stillT = 0;
       if (this.stillT > 2) {
         b.vx += (this.rand() < 0.5 ? -1 : 1) * 140;
@@ -933,6 +1018,29 @@ export class Game {
       vt.hold = 0.9;
       this.events.push({ type: "gate" });
       return;
+    }
+    // Stuck in glue: sink slowly toward the middle of the patch and stay there.
+    const st = this.stuck;
+    if (st) {
+      const k = 1 - Math.exp(-1.5 * h);
+      st.x += (st.glue.x - st.x) * k;
+      st.y += (st.glue.y - st.y) * k;
+      b.x = st.x;
+      b.y = st.y;
+      b.vx = 0;
+      b.vy = 0;
+      return;
+    }
+    if (this.glueCool <= 0) {
+      const gl = this.glues.find((p) => Math.hypot(b.x - p.x, b.y - p.y) < p.r - 4);
+      if (gl) {
+        this.stuck = { glue: gl, x: b.x, y: b.y, meter: 0, kick: 9, time: 0 };
+        b.vx = 0;
+        b.vy = 0;
+        this.events.push({ type: "hit", kind: "steel", speed: 120 });
+        this.say("Glued. Mash Space");
+        return;
+      }
     }
     const px = b.x;
     b.vy += GRAVITY * this.twist.gravity * h;
@@ -1083,6 +1191,7 @@ export class Game {
       this.windmillHit = 0;
     }
     for (const t of this.turbines) {
+      if (t.wall) continue;
       for (let i = 0; i < 3; i++) {
         const a = t.angle + (i * Math.PI * 2) / 3;
         const tip = { x: t.x + Math.cos(a) * t.len, y: t.y + Math.sin(a) * t.len };

@@ -82,7 +82,8 @@ export function DropGame({
           // Drag along the top strip to move the drop point.
           drag = "field";
           game.setAim(fx);
-        } else if (game.phase === "over") {
+        } else if (game.phase === "over" || game.stuck) {
+          // A tap on the field also counts as a press against the glue.
           game.act();
         } else {
           const side = fx < 0.5 ? -1 : 1;
@@ -191,7 +192,7 @@ export function DropGame({
       />
       {over && afterGame && <div className="drop-after" role="status">{afterGame}</div>}
       <p className="visually-hidden">
-        Left and right arrows aim, up and down set the speed, Space drops. Z and slash work the paddles.
+        Left and right arrows aim, up and down set the speed, Space drops. Z and slash work the paddles. When the ball is stuck in glue, mash Space to break it free.
       </p>
     </main>
   );

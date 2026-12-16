@@ -4,8 +4,8 @@
  * of W x H and scaled to fit.
  */
 import {
-  BALL_R, FIELD, TARGET, TARGET_YS, WORD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, SHOOTER, WINDMILL, tilePieces, type Turbine,
-  type Block, type Bumper, type Game, type Rope, type Shard, type Slime, type Vec,
+  BALL_R, FIELD, GLUE_NEED, TARGET, TARGET_YS, WORD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, SHOOTER, WINDMILL, tilePieces, type Turbine,
+  type Block, type Bumper, type Game, type Glue, type Rope, type Shard, type Slime, type Vec,
 } from "./engine.ts";
 
 export const W = 1104;
@@ -402,9 +402,142 @@ function drawWindmill(ctx: CanvasRenderingContext2D, g: Game) {
   ctx.fillRect(w.x - 1.5, w.y - 1.5, 3, 3);
 }
 
-/** The wind turbine: a mast, three blades, and streaks of wind blowing left. */
 /** A wind turbine: a mast, three blades, and streaks of wind blowing away from it. */
+/** Glue: a pale, sagging puddle with drips hanging off its lower edge and a few strands. */
+function drawGlue(ctx: CanvasRenderingContext2D, gl: Glue, t: number, holding: boolean) {
+  const n = 30;
+  const pts: Vec[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    // Heavier at the bottom, as if it were running down.
+    const sag = Math.max(0, Math.sin(a)) * 3;
+    const wob = Math.sin(a * 4 + gl.seed) * 1.6 + Math.sin(a * 7 - t * 0.6 + gl.seed) * 0.8;
+    pts.push({ x: gl.x + Math.cos(a) * (gl.r + wob), y: gl.y + Math.sin(a) * (gl.r + wob + sag) });
+  }
+  poly(ctx, pts);
+  ctx.fillStyle = holding ? "rgba(244,244,242,0.32)" : "rgba(244,244,242,0.16)";
+  ctx.fill();
+  ctx.strokeStyle = holding ? C.yellow : "#d9d9dc";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  // Drips: three slow drops that stretch and snap back.
+  for (let i = 0; i < 3; i++) {
+    const dx = gl.x + (i - 1) * gl.r * 0.55 + Math.sin(gl.seed + i) * 3;
+    const ph = (t * 0.4 + i * 0.37 + (gl.seed % 13) / 13) % 1;
+    const len = 4 + ph * 9;
+    const top = gl.y + Math.sqrt(Math.max(0, gl.r * gl.r - (dx - gl.x) ** 2)) + 1;
+    ctx.strokeStyle = "rgba(244,244,242,0.55)";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(dx, top); ctx.lineTo(dx, top + len);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(244,244,242,0.7)";
+    ctx.beginPath();
+    ctx.arc(dx, top + len, 1.8 + ph, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Strands across the middle.
+  ctx.save();
+  ctx.setLineDash([2, 3]);
+  ctx.strokeStyle = "rgba(244,244,242,0.35)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 3; i++) {
+    const a = gl.seed * 0.01 + i * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(gl.x + Math.cos(a) * gl.r * 0.8, gl.y + Math.sin(a) * gl.r * 0.8);
+    ctx.quadraticCurveTo(gl.x, gl.y + 4, gl.x - Math.cos(a) * gl.r * 0.8, gl.y - Math.sin(a) * gl.r * 0.8);
+    ctx.stroke();
+  }
+  ctx.restore();
+  label(ctx, "glue", gl.x, gl.y - gl.r - 7, C.mid, 8, "center");
+}
+
+/** The struggle meter: a ring around the stuck ball that fills with each press of Space. */
+function drawStuck(ctx: CanvasRenderingContext2D, g: Game) {
+  const st = g.stuck;
+  if (!st) return;
+  const f = Math.min(1, st.meter / GLUE_NEED);
+  const R = BALL_R + 9;
+  ctx.strokeStyle = C.dim;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(st.x, st.y, R, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = f > 0.75 ? C.yellow : C.text;
+  ctx.beginPath();
+  ctx.arc(st.x, st.y, R, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2);
+  ctx.stroke();
+  // Strands from the ball to the glue, stretching as the struggle grows.
+  ctx.strokeStyle = "rgba(244,244,242,0.6)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + st.glue.seed;
+    const reach = BALL_R + 4 + f * 8;
+    ctx.beginPath();
+    ctx.moveTo(st.x + Math.cos(a) * BALL_R, st.y + Math.sin(a) * BALL_R);
+    ctx.lineTo(st.x + Math.cos(a) * reach, st.y + Math.sin(a) * reach);
+    ctx.stroke();
+  }
+  // Blink the prompt above the ball.
+  if (Math.floor(st.time * 3) % 2 === 0) label(ctx, "MASH SPACE", st.x, st.y - R - 10, C.yellow, 10, "center");
+}
+
+/** A fan set into a side wall: a square housing, a grille, and blades seen edge-on as they turn. */
+function drawWallFan(ctx: CanvasRenderingContext2D, g: Game, t: Turbine) {
+  const w = t.wind;
+  const inWind = g.phase === "play" && g.ball.x > w.x0 && g.ball.x < w.x1 && g.ball.y > w.y0 && g.ball.y < w.y1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0);
+  ctx.clip();
+  // The stream fades out the further it gets from the fan.
+  const gr = ctx.createLinearGradient(t.dir > 0 ? w.x0 : w.x1, 0, t.dir > 0 ? w.x1 : w.x0, 0);
+  gr.addColorStop(0, inWind ? "rgba(244,244,242,0.55)" : "rgba(244,244,242,0.26)");
+  gr.addColorStop(1, "rgba(244,244,242,0)");
+  ctx.strokeStyle = gr;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([8, 12]);
+  for (let i = 0; i < 4; i++) {
+    const y = w.y0 + 5 + i * ((w.y1 - w.y0 - 10) / 3);
+    ctx.lineDashOffset = -t.dir * g.time * (150 + i * 30);
+    ctx.beginPath();
+    ctx.moveTo(w.x0, y); ctx.lineTo(w.x1, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+  const hx = t.dir > 0 ? -2 : FIELD - 12;
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(hx, t.y - 18, 14, 36);
+  ctx.strokeStyle = inWind ? C.yellow : C.line;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(hx + 0.5, t.y - 17.5, 13, 35);
+  // Blades seen from the side: their tips trace a flattened circle.
+  ctx.lineCap = "round";
+  for (let i = 0; i < 4; i++) {
+    const an = t.angle + (i * Math.PI) / 2;
+    const tipY = t.y + Math.sin(an) * 14;
+    const tipX = t.x + Math.cos(an) * 3;
+    ctx.strokeStyle = Math.cos(an) > 0 ? "#e6e6e8" : C.mid;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(t.x, t.y); ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+  }
+  ctx.fillStyle = C.yellow;
+  ctx.fillRect(t.x - 2, t.y - 2, 4, 4);
+  // Grille bars over the opening.
+  ctx.strokeStyle = C.dim;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = -12; k <= 12; k += 6) {
+    ctx.moveTo(hx + 2, t.y + k); ctx.lineTo(hx + 12, t.y + k);
+  }
+  ctx.stroke();
+}
+
 function drawTurbine(ctx: CanvasRenderingContext2D, g: Game, t: Turbine, fixed: boolean) {
+  if (t.wall) return drawWallFan(ctx, g, t);
   const w = t.wind;
   const inWind = g.phase === "play" && g.ball.x > w.x0 && g.ball.x < w.x1 && g.ball.y > w.y0 && g.ball.y < w.y1;
   ctx.save();
@@ -681,6 +814,7 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.fillText(gt.label, gt.x, gt.y + 0.5);
   }
 
+  for (const gl of g.glues) drawGlue(ctx, gl, g.time, g.stuck?.glue === gl);
   drawRamp(ctx, g, 0);
   drawRamp(ctx, g, 1);
   g.turbines.forEach((t, i) => drawTurbine(ctx, g, t, i === 0));
@@ -786,7 +920,14 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
     }
     ctx.stroke();
   }
-  if (g.phase === "play" || g.phase === "drain") drawBall(ctx, g.ball, g.ball.trail, g.slimed);
+  if (g.phase === "play" || g.phase === "drain") {
+    // A stuck ball shivers a little after each press.
+    const st = g.stuck;
+    const jig = st && st.kick < 0.12 ? (1 - st.kick / 0.12) * 2.5 : 0;
+    const at = jig ? { x: g.ball.x + Math.sin(g.time * 90) * jig, y: g.ball.y + Math.cos(g.time * 70) * jig * 0.6 } : g.ball;
+    drawBall(ctx, at, st ? [] : g.ball.trail, g.slimed);
+    drawStuck(ctx, g);
+  }
   // Score pop-ups float up and fade: white, or yellow for the big ones.
   for (const p of g.pops) {
     const a = Math.min(1, p.life / 0.4);
@@ -968,7 +1109,7 @@ function drawLaunch(ctx: CanvasRenderingContext2D, g: Game, hover: string | null
   slider(ctx, UI.powerTrack, g.power, "speed", `${Math.round(g.power * 100)}%`, aiming);
 
   const b = UI.button;
-  const live = aiming || g.phase === "over";
+  const live = aiming || g.phase === "over" || !!g.stuck;
   ctx.fillStyle = live ? (hover === "button" ? C.yellow : "#1d1a0c") : C.bg;
   ctx.fillRect(b.x, b.y, b.w, b.h);
   splitFrame(ctx, b.x, b.y, b.w, b.h, { line: live ? C.yellow : C.dim, corner: live ? C.text : C.dim, inner: null, gap: 10 });
@@ -977,11 +1118,11 @@ function drawLaunch(ctx: CanvasRenderingContext2D, g: Game, hover: string | null
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.letterSpacing = "0.2em";
-  ctx.fillText(g.phase === "over" ? "NEW GAME" : aiming ? (shoot ? "SHOOT" : "DROP") : "BALL LIVE", b.x + b.w / 2, b.y + b.h / 2 + 1);
+  ctx.fillText(g.phase === "over" ? "NEW GAME" : aiming ? (shoot ? "SHOOT" : "DROP") : g.stuck ? "BREAK FREE" : "BALL LIVE", b.x + b.w / 2, b.y + b.h / 2 + 1);
   ctx.letterSpacing = "0px";
 
   const ky = y + size - PAD - 8;
-  label(ctx, "← → aim   ↑ ↓ speed   space go   m mode", x + PAD, ky - 18, C.mid, 9);
+  label(ctx, "← → aim   ↑ ↓ speed   space go/free   m mode", x + PAD, ky - 18, C.mid, 9);
   label(ctx, "z  /  paddles   or tap each half", x + PAD, ky, C.mid, 9);
 }
 

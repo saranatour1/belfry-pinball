@@ -176,10 +176,13 @@ function HowTo() {
           <strong>Ramps.</strong> Each top corner has a curved ramp lane. Ride one end to end for a big bonus. A strong shot straight up from the corner shooter runs the right ramp.
         </li>
         <li>
-          <strong>Windmill and turbines.</strong> The windmill bar at the top and the turbines spin and knock the ball. Each turbine also blows a stream of wind that pushes the ball sideways. The big one on the right is always there, and two or three more turn up at random for each ball.
+          <strong>Windmill and turbines.</strong> The windmill bar at the top and the turbines spin and knock the ball. Each turbine also blows a stream of wind that pushes the ball sideways. The big one on the right is always there, and two or three more turn up at random for each ball. Fans set into the left and right walls blow across the field too, at a new height for each ball.
         </li>
         <li>
           <strong>Slime.</strong> The yellow blobs slow the ball down while it is inside them. One sits by gate B, and more turn up at random.
+        </li>
+        <li>
+          <strong>Glue.</strong> The pale, dripping patches grab the ball and hold it. Mash Space (or tap the field, or the Break free button) as fast as you can to tear it loose. The pull fades quickly between presses, so slow tapping never gets it out.
         </li>
         <li>
           <strong>Wall targets.</strong> Knock down all three yellow targets on the left wall for an extra ball.
