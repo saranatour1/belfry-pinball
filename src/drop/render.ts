@@ -3,7 +3,10 @@
  * square score panel above a square launch panel. Everything is drawn in a fixed logical space
  * of W x H and scaled to fit.
  */
-import { BALL_R, BALLS_PER_GAME, FIELD, GUIDE_L, GUIDE_R, RAIL_Y, type Block, type Bumper, type Game, type Rope, type Vec } from "./engine.ts";
+import {
+  BALL_R, BALLS_PER_GAME, FIELD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, TURBINE, WIND, WINDMILL, tilePieces,
+  type Block, type Bumper, type Game, type Rope, type Shard, type Slime, type Vec,
+} from "./engine.ts";
 
 export const W = 1104;
 export const H = 744;
@@ -115,63 +118,32 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   ctx.letterSpacing = "0px";
 }
 
-/** Crack lines for a block, more of them the more hits it has taken. Seeded so they stay put. */
-function cracks(ctx: CanvasRenderingContext2D, b: Block) {
-  const taken = b.maxHp - b.hp;
-  if (taken <= 0) return;
-  let s = b.seed;
-  const r = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
-  const half = b.size / 2 - 3;
-  ctx.save();
-  ctx.lineCap = "round";
-  for (let i = 0; i < taken * 2; i++) {
-    let x = b.cx + (r() - 0.5) * 6;
-    let y = b.cy + (r() - 0.5) * 6;
-    const a = r() * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    for (let j = 0; j < 3; j++) {
-      x = Math.max(b.cx - half, Math.min(b.cx + half, x + Math.cos(a + (r() - 0.5)) * half * 0.5));
-      y = Math.max(b.cy - half, Math.min(b.cy + half, y + Math.sin(a + (r() - 0.5)) * half * 0.5));
-      ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = C.bg;
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(244,244,242,0.8)";
-    ctx.lineWidth = 1;
-    ctx.translate(0.8, 0.8);
-    ctx.stroke();
-    ctx.translate(-0.8, -0.8);
-  }
-  ctx.restore();
-}
-
 function drawBlock(ctx: CanvasRenderingContext2D, b: Block) {
   const flash = b.flash > 0;
   if (b.kind === "crack") {
-    // Offset shadow square, the block, and an inner split stroke.
-    ctx.fillStyle = "#050506";
-    poly(ctx, b.pts.map((p) => ({ x: p.x + 3, y: p.y + 3 })));
-    ctx.fill();
-    ctx.fillStyle = flash ? "#4a4a4f" : C.block;
-    poly(ctx, b.pts);
-    ctx.fill();
-    ctx.strokeStyle = flash ? C.text : "#b9b9bd";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    // Split tiles: the block is cut into one piece per hit, and each hit knocks a piece out.
+    const gone = new Set(b.order.slice(0, b.maxHp - b.hp));
+    const pieces = tilePieces(b.maxHp).filter((_, i) => !gone.has(i));
+    const last = pieces.length === 1 && b.maxHp > 1;
+    // The block's full footprint, as a faint dashed outline.
     ctx.save();
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = C.mid;
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = C.dim;
     ctx.lineWidth = 1;
-    poly(ctx, inset(b.pts, 5));
+    poly(ctx, inset(b.pts, -3));
     ctx.stroke();
     ctx.restore();
-    cracks(ctx, b);
-    // Hits left, as small squares along the bottom edge.
-    for (let i = 0; i < b.hp; i++) {
-      ctx.fillStyle = C.yellow;
-      ctx.fillRect(b.cx - b.size / 2 + 5 + i * 6, b.cy + b.size / 2 - 8, 3, 3);
+    for (const piece of pieces) {
+      const pts = piece.map((p) => ({ x: b.cx + p.x, y: b.cy + p.y }));
+      ctx.fillStyle = "#050506";
+      poly(ctx, pts.map((p) => ({ x: p.x + 3, y: p.y + 3 })));
+      ctx.fill();
+      ctx.fillStyle = flash ? "#55555a" : C.block;
+      poly(ctx, pts);
+      ctx.fill();
+      ctx.strokeStyle = flash ? C.text : last ? C.yellow : "#c4c4c8";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
   } else if (b.kind === "steel") {
     ctx.fillStyle = C.steel;
@@ -285,6 +257,194 @@ function drawRope(ctx: CanvasRenderingContext2D, r: Rope) {
   }
 }
 
+function drawShard(ctx: CanvasRenderingContext2D, sh: Shard) {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, sh.life / 0.9));
+  ctx.translate(sh.x, sh.y);
+  ctx.rotate(sh.rot);
+  poly(ctx, sh.pts);
+  ctx.fillStyle = C.block;
+  ctx.fill();
+  ctx.strokeStyle = C.text;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Slime: a soft, slowly heaving blob with a dashed edge and rising bubbles. */
+function drawSlime(ctx: CanvasRenderingContext2D, sl: Slime, t: number, active: boolean) {
+  const n = 28;
+  const pts: Vec[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const wob = Math.sin(a * 3 + sl.seed + t * 1.4) * 2.5 + Math.sin(a * 5 - t * 0.9 + sl.seed * 0.3) * 1.5;
+    pts.push({ x: sl.x + Math.cos(a) * (sl.r + wob), y: sl.y + Math.sin(a) * (sl.r + wob) });
+  }
+  poly(ctx, pts);
+  ctx.fillStyle = active ? "rgba(242,194,0,0.2)" : "rgba(242,194,0,0.09)";
+  ctx.fill();
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = C.yellow;
+  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+  // Bubbles drift up and pop.
+  for (let i = 0; i < 6; i++) {
+    const ph = (t * 0.35 + i / 6 + (sl.seed % 97) / 97) % 1;
+    const bx = sl.x + Math.sin(i * 2.4 + sl.seed) * sl.r * 0.5;
+    const by = sl.y + sl.r * 0.55 - ph * sl.r * 1.1;
+    ctx.strokeStyle = `rgba(242,194,0,${0.6 * (1 - ph)})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(bx, by, 1.5 + ph * 2.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+/** The ramp lane in the top-left corner: a rounded wall, an inner rail, and chevrons along the lane. */
+function drawRamp(ctx: CanvasRenderingContext2D, g: Game) {
+  const R = RAMP;
+  const lit = g.rampLit < 0.6;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  // Fill the corner outside the curve so it reads as solid.
+  ctx.fillStyle = "#0e0e0f";
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(R.cx, 0);
+  ctx.arc(R.cx, R.cy, R.outer, rad(270), rad(180), true);
+  ctx.closePath();
+  ctx.fill();
+  // Outer wall: solid stroke plus a dashed echo outside it.
+  ctx.strokeStyle = C.line;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(R.cx, R.cy, R.outer, rad(180), rad(270));
+  ctx.stroke();
+  ctx.save();
+  ctx.setLineDash([4, 5]);
+  ctx.strokeStyle = C.dim;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(R.cx, R.cy, R.outer + 7, rad(184), rad(266));
+  ctx.stroke();
+  ctx.restore();
+  // Inner rail, with square posts at each end.
+  ctx.strokeStyle = lit ? C.yellow : C.text;
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(R.cx, R.cy, R.inner, rad(R.from), rad(R.to));
+  ctx.stroke();
+  for (const d of [R.from, R.to]) {
+    const p = { x: R.cx + Math.cos(rad(d)) * R.inner, y: R.cy + Math.sin(rad(d)) * R.inner };
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(p.x - 4.5, p.y - 4.5, 9, 9);
+    ctx.strokeStyle = C.text;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(p.x - 4.5, p.y - 4.5, 9, 9);
+  }
+  // Chevrons along the lane, lighting in sequence after a run.
+  const mid = (R.inner + R.outer) / 2 + 1;
+  for (let i = 0; i < 5; i++) {
+    const d = R.from + 6 + i * ((R.to - R.from - 12) / 4);
+    const a = rad(d);
+    const on = lit && Math.floor(g.rampLit * 16) % 5 === i;
+    ctx.save();
+    ctx.translate(R.cx + Math.cos(a) * mid, R.cy + Math.sin(a) * mid);
+    ctx.rotate(a + Math.PI / 2);
+    ctx.strokeStyle = on ? C.text : C.yellowDim;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-4, 3); ctx.lineTo(0, -2); ctx.lineTo(4, 3);
+    ctx.stroke();
+    ctx.restore();
+  }
+  label(ctx, "ramp", 22, 120, C.mid, 8);
+}
+
+function drawWindmill(ctx: CanvasRenderingContext2D, g: Game) {
+  const w = WINDMILL;
+  const lit = g.windmillHit < 0.15;
+  ctx.save();
+  ctx.setLineDash([2, 4]);
+  ctx.strokeStyle = C.dim;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, w.half + w.r + 3, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  const dx = Math.cos(g.windmill) * w.half;
+  const dy = Math.sin(g.windmill) * w.half;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = C.dim;
+  ctx.lineWidth = w.r * 2;
+  ctx.beginPath();
+  ctx.moveTo(w.x - dx + 2, w.y - dy + 3); ctx.lineTo(w.x + dx + 2, w.y + dy + 3);
+  ctx.stroke();
+  ctx.strokeStyle = lit ? C.yellow : "#e6e6e8";
+  ctx.beginPath();
+  ctx.moveTo(w.x - dx, w.y - dy); ctx.lineTo(w.x + dx, w.y + dy);
+  ctx.stroke();
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(w.x - 3, w.y - 3, 6, 6);
+  ctx.fillStyle = C.yellow;
+  ctx.fillRect(w.x - 1.5, w.y - 1.5, 3, 3);
+}
+
+/** The wind turbine: a mast, three blades, and streaks of wind blowing left. */
+function drawTurbine(ctx: CanvasRenderingContext2D, g: Game) {
+  const t = TURBINE;
+  // Wind streaks, moving left through the stream.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(WIND.x0, WIND.y0, WIND.x1 - WIND.x0, WIND.y1 - WIND.y0);
+  ctx.clip();
+  ctx.strokeStyle = g.windy ? "rgba(244,244,242,0.5)" : "rgba(244,244,242,0.18)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([10, 14]);
+  for (let i = 0; i < 4; i++) {
+    const y = WIND.y0 + 5 + i * ((WIND.y1 - WIND.y0 - 10) / 3);
+    ctx.lineDashOffset = g.time * (120 + i * 25);
+    ctx.beginPath();
+    ctx.moveTo(WIND.x0, y); ctx.lineTo(WIND.x1, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+  label(ctx, "← wind", WIND.x1 - 40, WIND.y0 - 4, C.mid, 8, "right");
+  // Mast down to the floor of the stream.
+  ctx.strokeStyle = C.mid;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(t.x, t.y); ctx.lineTo(t.x, t.y + 34);
+  ctx.stroke();
+  ctx.fillStyle = C.mid;
+  ctx.fillRect(t.x - 8, t.y + 33, 16, 3);
+  const lit = g.turbineHit < 0.15;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 3; i++) {
+    const a = g.turbine + (i * Math.PI * 2) / 3;
+    const tip = { x: t.x + Math.cos(a) * t.len, y: t.y + Math.sin(a) * t.len };
+    ctx.strokeStyle = C.dim;
+    ctx.lineWidth = t.r * 2;
+    ctx.beginPath();
+    ctx.moveTo(t.x + 2, t.y + 3); ctx.lineTo(tip.x + 2, tip.y + 3);
+    ctx.stroke();
+    ctx.strokeStyle = lit ? C.yellow : "#e6e6e8";
+    ctx.beginPath();
+    ctx.moveTo(t.x, t.y); ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = C.bg;
+  ctx.beginPath();
+  ctx.arc(t.x, t.y, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = C.yellow;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
 function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   const f = FIELD_BOX;
   ctx.fillStyle = C.panel;
@@ -370,7 +530,11 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.fillText(gt.label, gt.x, gt.y + 0.5);
   }
 
+  for (const sl of g.slimes) drawSlime(ctx, sl, g.time, g.slimed && Math.hypot(g.ball.x - sl.x, g.ball.y - sl.y) < sl.r);
+  drawRamp(ctx, g);
+  drawTurbine(ctx, g);
   for (const b of g.blocks) if (b.alive && b.kind !== "wall") drawBlock(ctx, b);
+  drawWindmill(ctx, g);
   for (const r of g.ropes) drawRope(ctx, r);
   for (const b of g.bumpers) drawBumper(ctx, b);
 
@@ -436,6 +600,7 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
     drawBall(ctx, { x, y: RAIL_Y }, []);
   }
 
+  for (const sh of g.shards) drawShard(ctx, sh);
   if (g.phase === "play" || g.phase === "drain") drawBall(ctx, g.ball, g.ball.trail);
 
   ctx.restore();

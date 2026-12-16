@@ -37,8 +37,62 @@ export interface Block {
   /** Seconds before another hit counts. */
   cool: number;
   alive: boolean;
-  /** A seed for drawing its cracks. */
+  /** A seed for drawing it. */
   seed: number;
+  /** Crack blocks: the order their pieces break off in. */
+  order: number[];
+}
+
+/** A broken-off piece of a block, falling away. Only for show. */
+export interface Shard {
+  pts: Vec[];
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vr: number;
+  life: number;
+}
+
+/** A patch of slime: the ball drags through it. */
+export interface Slime {
+  x: number;
+  y: number;
+  r: number;
+  seed: number;
+}
+
+const SLIME_DRAG = 3.2;
+
+/** The ramp: a curved lane in the top-left corner, between the rounded wall and an inner rail. */
+export const RAMP = { cx: 100, cy: 100, outer: 100, inner: 72, from: 195, to: 255 };
+/** The windmill: a bar turning on a hub in the top right. */
+export const WINDMILL = { x: 480, y: 52, half: 22, r: 4, omega: 2.6 };
+/** The wind turbine: three blades on the right, blowing a stream of air to the left. */
+export const TURBINE = { x: 548, y: 344, len: 22, r: 3.5, omega: 5 };
+export const WIND = { x0: 300, x1: 534, y0: 326, y1: 362, force: 520 };
+/** Cells the fixed pieces sit on, kept clear of random extras. */
+const RESERVED = ["11,1", "12,1", "13,1", "12,8", "13,8", "12,9", "13,9", "1,2", "2,2", "1,1", "2,1"];
+
+/**
+ * The pieces a crack block is cut into, one per hit, around its center.
+ * 1: whole. 2: two triangles. 3: a half and two quarters. 4: four quarters.
+ */
+export function tilePieces(maxHp: number, half = 16, gap = 1.5): Vec[][] {
+  const h = half;
+  const g = gap;
+  const rect = (x0: number, y0: number, x1: number, y1: number) => [
+    { x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 },
+  ];
+  if (maxHp <= 1) return [rect(-h, -h, h, h)];
+  if (maxHp === 2)
+    return [
+      [{ x: -h, y: -h }, { x: h - 2 * g, y: -h }, { x: -h, y: h - 2 * g }],
+      [{ x: h, y: -h + 2 * g }, { x: h, y: h }, { x: -h + 2 * g, y: h }],
+    ];
+  if (maxHp === 3) return [rect(-h, -h, -g, h), rect(g, -h, h, -g), rect(g, g, h, h)];
+  return [rect(-h, -h, -g, -g), rect(g, -h, h, -g), rect(g, g, h, h), rect(-h, g, -g, h)];
 }
 
 export interface Gate {
@@ -137,7 +191,7 @@ export type GameEvent =
 
 /**
  * Block maps, 15 cells of 40 across, starting at row 2 (y = 80).
- * . empty   1 2 3 crack block with that many hits   S steel   K kick diamond   A B transfer gates
+ * . empty   1 2 3 crack block with that many hits   S steel   K kick diamond   A B transfer gates   L slime
  */
 const WAVES: string[][] = [
   [
@@ -145,7 +199,7 @@ const WAVES: string[][] = [
     "..2..1...1..2..",
     ".K.....3.....K.",
     "...1..2.2..1...",
-    "A.....S.S.....B",
+    "A.....S.S....LB",
     "..2.........2..",
     "......K.K......",
   ],
@@ -154,15 +208,15 @@ const WAVES: string[][] = [
     "...............",
     ".2.K..2.2..K.2.",
     "...............",
-    "A..S..3.3..S..B",
+    "AL.S..3.3..S..B",
     "...............",
-    "..2..K...K..2..",
+    "..2..K...K.2...",
   ],
   [
     ".3...2...2...3.",
     "...K.......K...",
     ".2...S.3.S...2.",
-    "...............",
+    ".......L.......",
     "A.2...K.K...2.B",
     "......2.2......",
     "...S.......S...",
@@ -188,14 +242,14 @@ function diamond(cx: number, cy: number, half: number): Vec[] {
 }
 
 function wall(pts: Vec[]): Block {
-  return { kind: "wall", pts, cx: 0, cy: 0, size: 0, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed: 0 };
+  return { kind: "wall", pts, cx: 0, cy: 0, size: 0, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed: 0, order: [] };
 }
 
 /** The fixed frame: side walls, top, and the two guides that lead down to the paddles. */
 export const GUIDE_L: Vec[] = [
   { x: 0, y: 430 },
-  { x: 200, y: 514 },
-  { x: 200, y: 660 },
+  { x: 206, y: 516 },
+  { x: 206, y: 660 },
   { x: 0, y: 660 },
 ];
 export const GUIDE_R: Vec[] = GUIDE_L.map((p) => ({ x: FIELD - p.x, y: p.y })).reverse();
@@ -277,6 +331,24 @@ export class Game {
   blocks: Block[] = [];
   gates: Gate[] = [];
   bumpers: Bumper[] = [];
+  slimes: Slime[] = [];
+  /** The wave's own slime; roll() adds random patches to these. */
+  private mapSlimes: Slime[] = [];
+  shards: Shard[] = [];
+  /** Angles of the windmill bar and the turbine, in radians. */
+  windmill = 0;
+  turbine = 0;
+  /** Seconds since the windmill or turbine was last hit, for their flash. */
+  windmillHit = 9;
+  turbineHit = 9;
+  /** Seconds since the last ramp run, for its lights. */
+  rampLit = 9;
+  /** Where the ball came into the ramp lane: from the left wall, from the top, or not in it. */
+  private rampFrom: "left" | "top" | null = null;
+  /** Whether the ball is in the wind right now. */
+  windy = false;
+  /** Whether the ball is in slime right now. */
+  slimed = false;
   ropes: Rope[] = [];
   twist: Twist = TWISTS[0];
   /** Grid cells the wave's map leaves empty, as "col,row". */
@@ -316,7 +388,7 @@ export class Game {
     return {
       side,
       px: side < 0 ? 206 : FIELD - 206,
-      py: 524,
+      py: 528,
       len: 66,
       r: 8,
       angle: a(rest),
@@ -342,21 +414,25 @@ export class Game {
     const extra = Math.floor((this.wave - 1) / WAVES.length);
     this.blocks = frame();
     this.gates = [];
+    this.mapSlimes = [];
+    this.shards = [];
     this.freeCells.clear();
     map.forEach((row, r) => {
       for (let c = 0; c < row.length; c++) {
         const ch = row[c];
-        if (ch === "." && c > 0 && c < row.length - 1) this.freeCells.add(`${c},${r + 2}`);
+        if (ch === "." && c > 0 && c < row.length - 1 && !RESERVED.includes(`${c},${r + 2}`)) this.freeCells.add(`${c},${r + 2}`);
         const cx = c * CELL + CELL / 2;
         const cy = (r + 2) * CELL + CELL / 2;
         const seed = Math.floor(this.rand() * 1e9);
         if (ch >= "1" && ch <= "3") {
           const hp = Math.min(4, Number(ch) + extra);
-          this.blocks.push({ kind: "crack", pts: square(cx, cy, 16), cx, cy, size: 32, hp, maxHp: hp, flash: 0, cool: 0, alive: true, seed });
+          this.blocks.push({ kind: "crack", pts: square(cx, cy, 16), cx, cy, size: 32, hp, maxHp: hp, flash: 0, cool: 0, alive: true, seed, order: this.shuffle(hp) });
         } else if (ch === "S") {
-          this.blocks.push({ kind: "steel", pts: square(cx, cy, 15), cx, cy, size: 30, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed });
+          this.blocks.push({ kind: "steel", pts: square(cx, cy, 15), cx, cy, size: 30, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed, order: [] });
         } else if (ch === "K") {
-          this.blocks.push({ kind: "kick", pts: diamond(cx, cy, 17), cx, cy, size: 34, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed });
+          this.blocks.push({ kind: "kick", pts: diamond(cx, cy, 17), cx, cy, size: 34, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed, order: [] });
+        } else if (ch === "L") {
+          this.mapSlimes.push({ x: cx, y: cy, r: 32, seed });
         } else if (ch === "A" || ch === "B") {
           this.gates.push({ label: ch, x: ch === "A" ? 24 : FIELD - 24, y: cy, size: 30, flash: 0 });
         }
@@ -378,6 +454,18 @@ export class Game {
       for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) free.delete(`${c + dc},${row + dr}`);
     };
     const shuffled = [...free].map((k) => k.split(",").map(Number) as [number, number]).sort(() => r() - 0.5);
+
+    this.slimes = [...this.mapSlimes];
+    if (r() < 0.6) {
+      for (const [c, row] of shuffled) {
+        if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
+        const p = center(c, row);
+        if (!clearOfBall(p)) continue;
+        this.slimes.push({ ...p, r: 30, seed: Math.floor(r() * 1e9) });
+        take(c, row);
+        break;
+      }
+    }
 
     this.bumpers = [];
     const wantB = 2 + Math.floor(r() * 2);
@@ -407,6 +495,15 @@ export class Game {
       this.ropes.push({ a, b, t: 0.5, nx: 0, ny: 1, bend: 0, since: 9 });
       for (const [cc, rr] of cells) take(cc, rr);
     }
+  }
+
+  private shuffle(n: number) {
+    const a = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(this.rand() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
   }
 
   /** A new twist for the next ball. Never the same one twice running. */
@@ -485,6 +582,19 @@ export class Game {
       if (bp.flash > 0) bp.flash -= dt;
       if (bp.cool > 0) bp.cool -= dt;
     }
+    this.windmill += WINDMILL.omega * dt;
+    this.turbine += TURBINE.omega * dt;
+    this.windmillHit += dt;
+    this.turbineHit += dt;
+    this.rampLit += dt;
+    for (const sh of this.shards) {
+      sh.vy += GRAVITY * dt;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.rot += sh.vr * dt;
+      sh.life -= dt;
+    }
+    if (this.shards.length) this.shards = this.shards.filter((sh) => sh.life > 0);
     for (const rp of this.ropes) {
       rp.since += dt;
       rp.bend *= Math.exp(-5 * dt);
@@ -548,6 +658,67 @@ export class Game {
     }
   }
 
+  /** Bounce off a capsule turning about a pivot. Returns whether it touched. */
+  private spinHit(c: Vec, a: Vec, b2: Vec, r: number, pivot: Vec, omega: number, e: number) {
+    const q = closestOnSegment(c, a, b2);
+    const dx = c.x - q.x;
+    const dy = c.y - q.y;
+    const d = Math.hypot(dx, dy);
+    if (d >= BALL_R + r || d === 0) return false;
+    const vel = { x: -omega * (q.y - pivot.y), y: omega * (q.x - pivot.x) };
+    this.bounce(dx / d, dy / d, BALL_R + r - d, e, vel);
+    c.x = this.ball.x;
+    c.y = this.ball.y;
+    return true;
+  }
+
+  /** The rounded top-left corner and the ramp's inner rail. A full run along the lane scores. */
+  private rampWall(c: Vec) {
+    const R = RAMP;
+    if (c.x > R.cx || c.y > R.cy) {
+      this.rampFrom = null;
+      return;
+    }
+    const dx = c.x - R.cx;
+    const dy = c.y - R.cy;
+    const d = Math.hypot(dx, dy);
+    if (d === 0) return;
+    const nx = dx / d;
+    const ny = dy / d;
+    // Outer wall: keep the ball inside the curve.
+    if (d > R.outer - BALL_R) this.bounce(-nx, -ny, d - (R.outer - BALL_R), 0.55);
+    // Inner rail: an arc, so test against its nearest point.
+    const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+    const clamped = Math.max(R.from, Math.min(R.to, deg)) * (Math.PI / 180);
+    const q = { x: R.cx + Math.cos(clamped) * R.inner, y: R.cy + Math.sin(clamped) * R.inner };
+    const b = this.ball;
+    const qx = b.x - q.x;
+    const qy = b.y - q.y;
+    const qd = Math.hypot(qx, qy);
+    if (qd < BALL_R + 3 && qd > 0) this.bounce(qx / qd, qy / qd, BALL_R + 3 - qd, 0.45);
+    // Lane sensor: entered at one end, left by the other.
+    const inLane = d > R.inner + 3;
+    if (!inLane) {
+      this.rampFrom = null;
+      return;
+    }
+    if (deg < R.from + 4) {
+      if (this.rampFrom === "top") this.rampRun();
+      else this.rampFrom = "left";
+    } else if (deg > R.to - 4) {
+      if (this.rampFrom === "left") this.rampRun();
+      else this.rampFrom = "top";
+    }
+  }
+
+  private rampRun() {
+    this.rampFrom = null;
+    this.rampLit = 0;
+    this.add(500);
+    this.events.push({ type: "gate" });
+    this.say("Ramp");
+  }
+
   private bounce(nx: number, ny: number, depth: number, e: number, vel: Vec = { x: 0, y: 0 }) {
     const b = this.ball;
     b.x += nx * depth;
@@ -567,6 +738,12 @@ export class Game {
   private moveBall(h: number) {
     const b = this.ball;
     b.vy += GRAVITY * this.twist.gravity * h;
+    this.slimed = this.slimes.some((sl) => Math.hypot(b.x - sl.x, b.y - sl.y) < sl.r);
+    if (this.slimed) {
+      const k = Math.exp(-SLIME_DRAG * h);
+      b.vx *= k;
+      b.vy *= k;
+    }
     const sp = Math.hypot(b.vx, b.vy);
     if (sp > MAX_V) {
       b.vx *= MAX_V / sp;
@@ -596,6 +773,7 @@ export class Game {
         blk.cool = 0.1;
         blk.flash = 0.16;
         blk.hp--;
+        this.breakPiece(blk);
         this.add(50 * this.wave);
         if (blk.hp <= 0) {
           blk.alive = false;
@@ -612,6 +790,43 @@ export class Game {
       }
     }
 
+    this.windy = b.x > WIND.x0 && b.x < WIND.x1 && b.y > WIND.y0 && b.y < WIND.y1;
+    if (this.windy) b.vx -= WIND.force * h;
+
+    this.rampWall(c);
+    c.x = b.x;
+    c.y = b.y;
+
+    // The windmill bar and the turbine blades are spinning capsules.
+    const w = WINDMILL;
+    const wd = { x: Math.cos(this.windmill) * w.half, y: Math.sin(this.windmill) * w.half };
+    if (this.spinHit(c, { x: w.x - wd.x, y: w.y - wd.y }, { x: w.x + wd.x, y: w.y + wd.y }, w.r, w, w.omega, 0.5)) {
+      if (this.windmillHit > 0.15) {
+        this.add(40);
+        this.events.push({ type: "hit", kind: "kick", speed: 200 });
+      }
+      this.windmillHit = 0;
+    }
+    const t = TURBINE;
+    for (let i = 0; i < 3; i++) {
+      const a = this.turbine + (i * Math.PI * 2) / 3;
+      const tip = { x: t.x + Math.cos(a) * t.len, y: t.y + Math.sin(a) * t.len };
+      if (this.spinHit(c, t, tip, t.r, t, t.omega, 0.6)) {
+        if (this.turbineHit > 0.15) {
+          this.add(40);
+          this.events.push({ type: "hit", kind: "kick", speed: 200 });
+        }
+        this.turbineHit = 0;
+      }
+    }
+    // The hub itself.
+    const hd = Math.hypot(c.x - t.x, c.y - t.y);
+    if (hd < BALL_R + 6 && hd > 0) {
+      this.bounce((c.x - t.x) / hd, (c.y - t.y) / hd, BALL_R + 6 - hd, 0.5);
+      c.x = b.x;
+      c.y = b.y;
+    }
+
     for (const bp of this.bumpers) {
       const dx = c.x - bp.x;
       const dy = c.y - bp.y;
@@ -623,7 +838,8 @@ export class Game {
       c.x = b.x;
       c.y = b.y;
       if (bp.cool <= 0) {
-        b.vx += nx * 320;
+        // A little sideways jitter, so a ball can never bounce straight up and down on it forever.
+        b.vx += nx * 320 + (this.rand() - 0.5) * 80;
         b.vy += ny * 320;
         bp.flash = 0.15;
         bp.cool = 0.1;
@@ -715,6 +931,26 @@ export class Game {
         }
       }
     }
+  }
+
+  /** Knock the next piece off a crack block and send it falling. */
+  private breakPiece(blk: Block) {
+    const pieces = tilePieces(blk.maxHp);
+    const idx = blk.order[blk.maxHp - blk.hp - 1];
+    const piece = pieces[idx];
+    if (!piece) return;
+    const px = piece.reduce((t, p) => t + p.x, 0) / piece.length;
+    const py = piece.reduce((t, p) => t + p.y, 0) / piece.length;
+    this.shards.push({
+      pts: piece.map((p) => ({ x: p.x - px, y: p.y - py })),
+      x: blk.cx + px,
+      y: blk.cy + py,
+      vx: this.ball.vx * 0.25 + px * 6,
+      vy: this.ball.vy * 0.25 + py * 6 - 80,
+      rot: 0,
+      vr: (this.rand() - 0.5) * 12,
+      life: 0.9,
+    });
   }
 
   private add(points: number) {

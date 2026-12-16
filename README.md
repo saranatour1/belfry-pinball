@@ -2,7 +2,9 @@
 
 An original ball-drop game on one 2D canvas. Set where the ball drops from the top rail and how fast, let it fall through a square field of blocks, and keep it alive with two paddles at the bottom until it slips between them. Three balls a game.
 
-- Crack blocks take one to three hits (yellow pips show what's left). Crack them all to clear the wave.
+- Blocks are split tiles: cut into one piece per hit, and each hit knocks a piece out. Clear them all to clear the wave.
+- A curved ramp in the top-left corner, a windmill bar at the top right, and a wind turbine on the right that blows the ball left.
+- Slime patches slow the ball down: one by gate B, and more at random.
 - Kick diamonds throw the ball back harder, steel blocks never break, and a slider bar sweeps above the paddles.
 - Gates A and B pass the ball from one side of the field to the other.
 - Round bumpers and springy ropes are scattered over empty spots at random for every ball and every wave, and each ball after the first rolls a twist (double score, light or heavy ball, fast or still slider).

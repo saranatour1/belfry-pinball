@@ -157,7 +157,7 @@ function HowTo() {
           <strong>Three balls.</strong> Choose where each ball drops from the top rail and how fast. It falls through the blocks, and the two paddles at the bottom keep it in play until it slips between them.
         </li>
         <li>
-          <strong>Crack blocks.</strong> The gray squares take one to three hits. The yellow pips show the hits left. Every hit scores, and a cracked block scores more.
+          <strong>Split tiles.</strong> Each block is cut into one piece per hit it takes. Every hit knocks a piece out, and the last piece is outlined in yellow. Every hit scores, and clearing a block scores more.
         </li>
         <li>
           <strong>Waves.</strong> Crack every block to clear the wave for a bonus. The next wave has a new layout, and the blocks get tougher.
@@ -167,6 +167,15 @@ function HowTo() {
         </li>
         <li>
           <strong>Gates.</strong> A ball that goes into gate A comes out of gate B on the other side, and the other way around.
+        </li>
+        <li>
+          <strong>Ramp.</strong> Send the ball up the left wall or into the top-left corner to ride the curved ramp for a big bonus.
+        </li>
+        <li>
+          <strong>Windmill and turbine.</strong> The windmill bar at the top and the turbine on the right spin and knock the ball. The turbine also blows the ball to the left while it is in the wind.
+        </li>
+        <li>
+          <strong>Slime.</strong> The yellow blobs slow the ball down while it is inside them. One sits by gate B, and more turn up at random.
         </li>
         <li>
           <strong>Bumpers and ropes.</strong> Round bumpers kick the ball away. Ropes strung between two posts give under the ball and spring it back. They land in new random spots for every ball and every wave.

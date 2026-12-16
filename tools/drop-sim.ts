@@ -10,7 +10,7 @@ for (let i = 0; i < games; i++) {
   while (g.phase !== "over" && t < 600) {
     const b = g.ball;
     // Flip the paddle on the ball's side when it is close above it.
-    const near = b.y > 470 && b.y < 545 && b.vy > 0;
+    const near = b.y > 470 && b.y < 545 && b.vy > 40;
     g.press(-1, near && b.x < FIELD / 2);
     g.press(1, near && b.x >= FIELD / 2);
     if (g.phase === "aim") { g.setAim(Math.random()); g.setPower(Math.random()); g.act(); }

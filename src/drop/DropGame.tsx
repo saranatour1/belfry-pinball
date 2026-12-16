@@ -32,6 +32,8 @@ export function DropGame({
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext("2d")!;
     const game = gameRef.current;
+    // For screenshots and poking at the game from the console while developing.
+    if (import.meta.env.DEV) (window as unknown as { drop: Game }).drop = game;
     let scale = 1;
     let hover: string | null = null;
     let drag: Drag = null;
