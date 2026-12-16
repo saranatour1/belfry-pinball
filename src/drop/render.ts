@@ -486,7 +486,9 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   splitFrame(ctx, f.x, f.y, f.size, f.size);
 
   ctx.save();
-  ctx.translate(f.x, f.y);
+  // A small shake after big hits, unless the player prefers less motion.
+  const shake = g.shake > 0 && !g.calm ? g.shake * 14 : 0;
+  ctx.translate(f.x + Math.sin(g.time * 90) * shake, f.y + Math.cos(g.time * 77) * shake);
   ctx.scale(K, K);
   ctx.beginPath();
   ctx.rect(0, 0, FIELD, FIELD);
@@ -656,12 +658,38 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   }
 
   for (const sh of g.shards) drawShard(ctx, sh);
-  if (g.phase === "play" || g.phase === "drain") drawBall(ctx, g.ball, g.ball.trail);
+  // Hit rings: four corner brackets flying apart, the split-stroke look in motion.
+  for (const r of g.rings) {
+    const k = 1 - r.life / 0.35;
+    const h = r.size * (0.4 + k * 0.8);
+    const arm = 6;
+    ctx.strokeStyle = `rgba(242,194,0,${1 - k})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const cx = r.x + sx * h;
+      const cy = r.y + sy * h;
+      ctx.moveTo(cx - sx * arm, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy - sy * arm);
+    }
+    ctx.stroke();
+  }
+  if (g.phase === "play" || g.phase === "drain") drawBall(ctx, g.ball, g.ball.trail, g.slimed);
+  // Score pop-ups float up and fade: white, or yellow for the big ones.
+  for (const p of g.pops) {
+    const a = Math.min(1, p.life / 0.4);
+    ctx.font = `700 ${p.points >= 300 ? 15 : 11}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = `rgba(11,11,12,${a * 0.8})`;
+    ctx.fillText(`+${fmt.format(p.points)}`, p.x + 1.5, p.y + 1.5);
+    ctx.fillStyle = p.points >= 300 ? `rgba(242,194,0,${a})` : `rgba(244,244,242,${a})`;
+    ctx.fillText(`+${fmt.format(p.points)}`, p.x, p.y);
+  }
 
   ctx.restore();
 }
 
-function drawBall(ctx: CanvasRenderingContext2D, b: Vec, trail: Vec[]) {
+function drawBall(ctx: CanvasRenderingContext2D, b: Vec, trail: Vec[], slimed = false) {
   trail.forEach((p, i) => {
     const t = (i + 1) / (trail.length + 1);
     ctx.strokeStyle = `rgba(160,160,166,${t * 0.35})`;
@@ -679,6 +707,18 @@ function drawBall(ctx: CanvasRenderingContext2D, b: Vec, trail: Vec[]) {
   ctx.beginPath();
   ctx.arc(b.x, b.y, BALL_R, 0, Math.PI * 2);
   ctx.fill();
+  if (slimed) {
+    // A coat of slime: a yellow film and a dashed ring.
+    ctx.fillStyle = "rgba(242,194,0,0.35)";
+    ctx.fill();
+    ctx.save();
+    ctx.setLineDash([2, 3]);
+    ctx.strokeStyle = C.yellow;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, BALL_R + 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.fillStyle = C.yellow;
   ctx.beginPath();
   ctx.arc(b.x - 2.5, b.y - 2.5, 2.2, 0, Math.PI * 2);

@@ -375,6 +375,14 @@ export class Game {
   windy = false;
   /** Whether the ball is in slime right now. */
   slimed = false;
+  /** Floating score numbers, for show. */
+  pops: { x: number; y: number; points: number; life: number }[] = [];
+  /** Expanding hit marks, for show. Bigger points make bigger rings. */
+  rings: { x: number; y: number; size: number; life: number }[] = [];
+  /** Seconds of screen shake left, after a big hit. */
+  shake = 0;
+  /** Set when the player prefers reduced motion: no shake. */
+  calm = false;
   ropes: Rope[] = [];
   twist: Twist = TWISTS[0];
   /** Grid cells the wave's map leaves empty, as "col,row". */
@@ -509,16 +517,16 @@ export class Game {
       }
     }
 
-    // One or two more turbines, each on an empty 3 x 3 patch, blowing toward the middle.
+    // Two or three more turbines, each on an empty patch, blowing toward the middle.
     this.turbines = [this.turbines[0]];
-    const wantT = 1 + Math.floor(r() * 2);
+    const wantT = 2 + Math.floor(r() * 2);
     for (const [c, row] of shuffled) {
       if (this.turbines.length > wantT) break;
-      let open = true;
-      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) if (!cellFree(c + dc, row + dr)) open = false;
+      // It needs its own cell and the four around it, so the blades have room to turn.
+      const open = cellFree(c, row) && cellFree(c - 1, row) && cellFree(c + 1, row) && cellFree(c, row - 1) && cellFree(c, row + 1);
       if (!open || row > 8) continue;
       const p = center(c, row);
-      if (!clearOfBall(p) || this.turbines.some((t) => Math.abs(t.y - p.y) < 40)) continue;
+      if (!clearOfBall(p) || this.turbines.some((t) => Math.abs(t.y - p.y) < 36)) continue;
       const dir = p.x < FIELD / 2 ? 1 : -1;
       this.turbines.push(turbine(p.x, p.y, 17, dir, 150));
       for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) take(c + dc, row + dr);
@@ -662,6 +670,14 @@ export class Game {
     }
     this.rampLit[0] += dt;
     this.rampLit[1] += dt;
+    if (this.shake > 0) this.shake -= dt;
+    for (const p of this.pops) {
+      p.life -= dt;
+      p.y -= 34 * dt;
+    }
+    for (const r of this.rings) r.life -= dt;
+    if (this.pops.length) this.pops = this.pops.filter((p) => p.life > 0);
+    if (this.rings.length) this.rings = this.rings.filter((r) => r.life > 0);
     for (const sh of this.shards) {
       sh.vy += GRAVITY * dt;
       sh.x += sh.vx * dt;
@@ -1039,12 +1055,23 @@ export class Game {
     });
   }
 
-  private add(points: number) {
-    this.score += Math.round(points * this.twist.mult);
+  private add(points: number, at: Vec = this.ball) {
+    const got = Math.round(points * this.twist.mult);
+    this.score += got;
+    // Hits in quick succession at one spot add up into one number.
+    const near = this.pops.find((p) => p.life > 0.75 && Math.hypot(p.x - at.x, p.y - at.y) < 26);
+    if (near) {
+      near.points += got;
+      near.life = 0.9;
+    } else {
+      this.pops.push({ x: at.x, y: at.y - 14, points: got, life: 0.9 });
+    }
+    this.rings.push({ x: at.x, y: at.y, size: got >= 300 ? 34 : got >= 100 ? 24 : 16, life: 0.35 });
+    if (got >= 300) this.shake = Math.max(this.shake, got >= 1000 ? 0.3 : 0.16);
   }
 
   private nextWave() {
-    this.add(2000 * this.wave);
+    this.add(2000 * this.wave, { x: FIELD / 2, y: FIELD / 2 });
     this.wave++;
     this.events.push({ type: "wave" });
     this.say(`Wave ${this.wave}`);

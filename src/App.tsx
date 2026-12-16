@@ -176,7 +176,7 @@ function HowTo() {
           <strong>Ramps.</strong> Each top corner has a curved ramp lane. Ride one end to end for a big bonus. A strong shot straight up from the corner shooter runs the right ramp.
         </li>
         <li>
-          <strong>Windmill and turbines.</strong> The windmill bar at the top and the turbines spin and knock the ball. Each turbine also blows a stream of wind that pushes the ball sideways. The big one on the right is always there, and one or two more turn up at random for each ball.
+          <strong>Windmill and turbines.</strong> The windmill bar at the top and the turbines spin and knock the ball. Each turbine also blows a stream of wind that pushes the ball sideways. The big one on the right is always there, and two or three more turn up at random for each ball.
         </li>
         <li>
           <strong>Slime.</strong> The yellow blobs slow the ball down while it is inside them. One sits by gate B, and more turn up at random.

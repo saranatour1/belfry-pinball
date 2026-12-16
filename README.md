@@ -3,7 +3,8 @@
 An original ball-drop game on one 2D canvas. Set where the ball drops from the top rail and how fast, let it fall through a square field of blocks, and keep it alive with two paddles at the bottom until it slips between them. Three balls a game.
 
 - Blocks are split tiles: cut into one piece per hit, and each hit knocks a piece out. Clear them all to clear the wave.
-- A curved ramp in each top corner, a windmill bar near the top, and wind turbines that blow the ball sideways (one fixed on the right, one or two more at random per ball).
+- A curved ramp in each top corner, a windmill bar near the top, and wind turbines that blow the ball sideways (one fixed on the right, two or three more at random per ball).
+- Hits throw score pop-ups and split-bracket rings, big hits shake the field (not with reduced motion), and a ball in slime gets a yellow coat.
 - Each ball can be dropped from the top rail or shot from the corner shooter at the bottom right, at the angle and speed you set.
 - Slime patches slow the ball down: one by gate B, and more at random.
 - Kick diamonds throw the ball back harder, steel blocks never break, and a slider bar sweeps above the paddles.
