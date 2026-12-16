@@ -1,0 +1,187 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { GAME_TITLE } from "../title";
+import { Game } from "./engine.ts";
+import { draw, FIELD_BOX, H, UI, W } from "./render.ts";
+
+const LEFT_PADDLE = new Set(["KeyZ", "ShiftLeft", "KeyA"]);
+const RIGHT_PADDLE = new Set(["Slash", "ShiftRight", "KeyL"]);
+
+type Drag = "aim" | "power" | "field" | null;
+
+function within(p: { x: number; y: number }, r: { x: number; y: number; w: number; h: number }) {
+  return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+}
+
+export function DropGame({
+  onGameEnd,
+  afterGame,
+  menu,
+}: {
+  onGameEnd: (game: { score: number; bells: number }) => void;
+  afterGame: ReactNode;
+  menu: ReactNode;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const gameRef = useRef<Game>(null as unknown as Game);
+  if (!gameRef.current) gameRef.current = new Game();
+  const endRef = useRef(onGameEnd);
+  endRef.current = onGameEnd;
+  const [over, setOver] = useState(false);
+
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    const ctx = canvas.getContext("2d")!;
+    const game = gameRef.current;
+    let scale = 1;
+    let hover: string | null = null;
+    let drag: Drag = null;
+    const pointers = new Map<number, -1 | 1>();
+
+    const resize = () => {
+      const box = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(box.width * dpr);
+      canvas.height = Math.round(box.height * dpr);
+      scale = canvas.width / W;
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    resize();
+
+    const toLogical = (e: PointerEvent) => {
+      const box = canvas.getBoundingClientRect();
+      return { x: ((e.clientX - box.left) / box.width) * W, y: ((e.clientY - box.top) / box.height) * H };
+    };
+    const trackValue = (t: { x: number; w: number }, x: number) => (x - t.x) / t.w;
+    const near = (t: { x: number; y: number; w: number }) => ({ x: t.x - 12, y: t.y - 18, w: t.w + 24, h: 36 });
+    const inField = (p: { x: number; y: number }) =>
+      within(p, { x: FIELD_BOX.x, y: FIELD_BOX.y, w: FIELD_BOX.size, h: FIELD_BOX.size });
+
+    const onDown = (e: PointerEvent) => {
+      const p = toLogical(e);
+      canvas.focus();
+      if (within(p, near(UI.aimTrack)) && game.phase === "aim") {
+        drag = "aim";
+        game.setAim(trackValue(UI.aimTrack, p.x));
+      } else if (within(p, near(UI.powerTrack)) && game.phase === "aim") {
+        drag = "power";
+        game.setPower(trackValue(UI.powerTrack, p.x));
+      } else if (within(p, UI.button)) {
+        game.act();
+      } else if (inField(p)) {
+        const fx = (p.x - FIELD_BOX.x) / FIELD_BOX.size;
+        const fy = (p.y - FIELD_BOX.y) / FIELD_BOX.size;
+        if (game.phase === "aim" && fy < 0.25) {
+          // Drag along the top strip to move the drop point.
+          drag = "field";
+          game.setAim(fx);
+        } else if (game.phase === "over") {
+          game.act();
+        } else {
+          const side = fx < 0.5 ? -1 : 1;
+          pointers.set(e.pointerId, side);
+          game.press(side, true);
+        }
+      } else {
+        return;
+      }
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    };
+    const onMove = (e: PointerEvent) => {
+      const p = toLogical(e);
+      if (drag === "aim") game.setAim(trackValue(UI.aimTrack, p.x));
+      else if (drag === "power") game.setPower(trackValue(UI.powerTrack, p.x));
+      else if (drag === "field") game.setAim((p.x - FIELD_BOX.x) / FIELD_BOX.size);
+      hover = within(p, UI.button) ? "button" : null;
+      canvas.style.cursor =
+        hover || within(p, near(UI.aimTrack)) || within(p, near(UI.powerTrack)) ? "pointer" : "default";
+    };
+    const onUp = (e: PointerEvent) => {
+      drag = null;
+      const side = pointers.get(e.pointerId);
+      if (side) {
+        pointers.delete(e.pointerId);
+        if (![...pointers.values()].includes(side)) game.press(side, false);
+      }
+    };
+
+    const onKey = (e: KeyboardEvent, down: boolean) => {
+      if (e.target instanceof HTMLElement && e.target.closest("dialog, input, button")) return;
+      let used = true;
+      if (LEFT_PADDLE.has(e.code)) game.press(-1, down);
+      else if (RIGHT_PADDLE.has(e.code)) game.press(1, down);
+      else if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+        // Arrows aim while the ball waits, and work the paddles once it is in play.
+        const side = e.code === "ArrowLeft" ? -1 : 1;
+        if (game.phase === "aim" && down) game.setAim(game.aim + side * (e.shiftKey ? 0.1 : 0.02));
+        else if (game.phase !== "aim") game.press(side, down);
+      } else if (e.code === "ArrowUp" || e.code === "ArrowDown") {
+        if (down) game.setPower(game.power + (e.code === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 0.1 : 0.02));
+      } else if ((e.code === "Space" || e.code === "Enter") && down && !e.repeat) {
+        game.act();
+      } else used = false;
+      if (used) e.preventDefault();
+    };
+    const keyDown = (e: KeyboardEvent) => onKey(e, true);
+    const keyUp = (e: KeyboardEvent) => onKey(e, false);
+
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointercancel", onUp);
+    window.addEventListener("keydown", keyDown);
+    window.addEventListener("keyup", keyUp);
+
+    let last = performance.now();
+    let raf = 0;
+    const frame = (now: number) => {
+      game.update(Math.min(0.1, (now - last) / 1000));
+      last = now;
+      for (const ev of game.events) {
+        if (ev.type === "over") {
+          endRef.current({ score: game.score, bells: game.cracked });
+          setOver(true);
+        } else if (ev.type === "drop") {
+          setOver(false);
+        }
+      }
+      game.events.length = 0;
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      draw(ctx, game, GAME_TITLE, hover);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("keyup", keyUp);
+    };
+  }, []);
+
+  return (
+    <main className="drop">
+      <nav className="drop-bar" aria-label="Game menu">
+        <span className="drop-mark" aria-hidden="true" />
+        <h1>{GAME_TITLE}</h1>
+        <div className="drop-menu">{menu}</div>
+      </nav>
+      <canvas
+        ref={canvasRef}
+        className="drop-canvas"
+        tabIndex={0}
+        aria-label={`${GAME_TITLE}. Set the drop point and speed, drop the ball, and keep it up with the paddles.`}
+      />
+      {over && afterGame && <div className="drop-after" role="status">{afterGame}</div>}
+      <p className="visually-hidden">
+        Left and right arrows aim, up and down set the speed, Space drops. Z and slash work the paddles.
+      </p>
+    </main>
+  );
+}

@@ -1,0 +1,567 @@
+/**
+ * The rules and physics for the drop game. No browser code here, so it can run headless.
+ *
+ * The playfield is a 600 x 600 square, y pointing down. The ball is dropped from a carriage
+ * on the top rail at a chosen spot and speed, falls through the blocks, and two paddles at
+ * the bottom keep it in play until it slips between them.
+ */
+
+export type Vec = { x: number; y: number };
+
+export const FIELD = 600;
+export const BALL_R = 9;
+export const BALLS_PER_GAME = 3;
+export const DRAIN_Y = FIELD + 30;
+export const RAIL_Y = 26;
+export const MIN_SPEED = 60;
+export const MAX_SPEED = 1100;
+
+const GRAVITY = 820;
+const MAX_V = 1500;
+const STEP = 1 / 120;
+const SUBSTEPS = 4;
+const CELL = 40;
+
+export type BlockKind = "crack" | "steel" | "kick" | "wall";
+
+export interface Block {
+  kind: BlockKind;
+  pts: Vec[];
+  cx: number;
+  cy: number;
+  size: number;
+  hp: number;
+  maxHp: number;
+  /** Seconds of hit flash left. */
+  flash: number;
+  /** Seconds before another hit counts. */
+  cool: number;
+  alive: boolean;
+  /** A seed for drawing its cracks. */
+  seed: number;
+}
+
+export interface Gate {
+  label: "A" | "B";
+  x: number;
+  y: number;
+  size: number;
+  flash: number;
+}
+
+export interface Paddle {
+  side: -1 | 1;
+  px: number;
+  py: number;
+  len: number;
+  r: number;
+  angle: number;
+  rest: number;
+  up: number;
+  omega: number;
+  pressed: boolean;
+}
+
+export interface Slider {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  min: number;
+  max: number;
+  vx: number;
+}
+
+export interface Ball {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  trail: Vec[];
+}
+
+export type Phase = "aim" | "play" | "drain" | "over";
+
+export type GameEvent =
+  | { type: "drop" }
+  | { type: "hit"; kind: BlockKind; speed: number }
+  | { type: "crack" }
+  | { type: "gate" }
+  | { type: "paddle"; speed: number }
+  | { type: "drain" }
+  | { type: "wave" }
+  | { type: "over" };
+
+/**
+ * Block maps, 15 cells of 40 across, starting at row 2 (y = 80).
+ * . empty   1 2 3 crack block with that many hits   S steel   K kick diamond   A B transfer gates
+ */
+const WAVES: string[][] = [
+  [
+    "...............",
+    "..2..1...1..2..",
+    ".K.....3.....K.",
+    "...1..2.2..1...",
+    "A.....S.S.....B",
+    "..2.........2..",
+    "......K.K......",
+  ],
+  [
+    "..1.1.1.1.1.1..",
+    "...............",
+    ".2.K..2.2..K.2.",
+    "...............",
+    "A..S..3.3..S..B",
+    "...............",
+    "..2..K...K..2..",
+  ],
+  [
+    ".3...2...2...3.",
+    "...K.......K...",
+    ".2...S.3.S...2.",
+    "...............",
+    "A.2...K.K...2.B",
+    "......2.2......",
+    "...S.......S...",
+  ],
+];
+
+function square(cx: number, cy: number, half: number): Vec[] {
+  return [
+    { x: cx - half, y: cy - half },
+    { x: cx + half, y: cy - half },
+    { x: cx + half, y: cy + half },
+    { x: cx - half, y: cy + half },
+  ];
+}
+
+function diamond(cx: number, cy: number, half: number): Vec[] {
+  return [
+    { x: cx, y: cy - half },
+    { x: cx + half, y: cy },
+    { x: cx, y: cy + half },
+    { x: cx - half, y: cy },
+  ];
+}
+
+function wall(pts: Vec[]): Block {
+  return { kind: "wall", pts, cx: 0, cy: 0, size: 0, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed: 0 };
+}
+
+/** The fixed frame: side walls, top, and the two guides that lead down to the paddles. */
+export const GUIDE_L: Vec[] = [
+  { x: 0, y: 430 },
+  { x: 200, y: 514 },
+  { x: 200, y: 660 },
+  { x: 0, y: 660 },
+];
+export const GUIDE_R: Vec[] = GUIDE_L.map((p) => ({ x: FIELD - p.x, y: p.y })).reverse();
+
+function frame(): Block[] {
+  return [
+    wall([{ x: -60, y: -60 }, { x: 0, y: -60 }, { x: 0, y: 700 }, { x: -60, y: 700 }]),
+    wall([{ x: FIELD, y: -60 }, { x: FIELD + 60, y: -60 }, { x: FIELD + 60, y: 700 }, { x: FIELD, y: 700 }]),
+    wall([{ x: -60, y: -60 }, { x: FIELD + 60, y: -60 }, { x: FIELD + 60, y: 0 }, { x: -60, y: 0 }]),
+    wall(GUIDE_L),
+    wall(GUIDE_R),
+  ];
+}
+
+function closestOnSegment(p: Vec, a: Vec, b: Vec): Vec {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const len2 = abx * abx + aby * aby;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2));
+  return { x: a.x + abx * t, y: a.y + aby * t };
+}
+
+function inside(p: Vec, pts: Vec[]) {
+  let hit = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i];
+    const b = pts[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+  }
+  return hit;
+}
+
+/** Push a circle out of a polygon. Returns the outward normal and depth, or null if apart. */
+function circlePolygon(c: Vec, r: number, pts: Vec[]) {
+  let best: Vec | null = null;
+  let bestD = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const q = closestOnSegment(c, pts[i], pts[(i + 1) % pts.length]);
+    const d = Math.hypot(c.x - q.x, c.y - q.y);
+    if (d < bestD) {
+      bestD = d;
+      best = q;
+    }
+  }
+  if (!best) return null;
+  const isIn = inside(c, pts);
+  if (!isIn && bestD >= r) return null;
+  let nx = c.x - best.x;
+  let ny = c.y - best.y;
+  const len = Math.hypot(nx, ny) || 1;
+  nx /= len;
+  ny /= len;
+  if (isIn) {
+    nx = -nx;
+    ny = -ny;
+    return { nx, ny, depth: r + bestD };
+  }
+  return { nx, ny, depth: r - bestD };
+}
+
+/** A small deterministic random source, so a sim can replay a game. */
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+}
+
+export class Game {
+  phase: Phase = "aim";
+  /** Drop point along the rail, 0 (left) to 1 (right). */
+  aim = 0.5;
+  /** Launch speed, 0 to 1. */
+  power = 0.45;
+  ball: Ball = { x: 0, y: 0, vx: 0, vy: 0, trail: [] };
+  blocks: Block[] = [];
+  gates: Gate[] = [];
+  paddles: [Paddle, Paddle];
+  slider: Slider = { x: 260, y: 388, w: 80, h: 10, min: 90, max: 430, vx: 90 };
+  score = 0;
+  best = 0;
+  ballNo = 1;
+  wave = 1;
+  cracked = 0;
+  message = "Set the drop, then press Space";
+  messageT = 0;
+  events: GameEvent[] = [];
+  time = 0;
+  private stillT = 0;
+  private drainT = 0;
+  private gateCool = 0;
+  private acc = 0;
+  private rand: () => number;
+
+  constructor(seed = Date.now()) {
+    this.rand = rng(seed);
+    this.paddles = [this.paddle(-1), this.paddle(1)];
+    this.build();
+  }
+
+  private paddle(side: -1 | 1): Paddle {
+    const rest = (30 * Math.PI) / 180;
+    const up = (-28 * Math.PI) / 180;
+    const base = side < 0 ? 0 : Math.PI;
+    // Mirror the right paddle: its angles run the other way around.
+    const a = (deg: number) => (side < 0 ? base + deg : base - deg);
+    return {
+      side,
+      px: side < 0 ? 206 : FIELD - 206,
+      py: 524,
+      len: 66,
+      r: 8,
+      angle: a(rest),
+      rest: a(rest),
+      up: a(up),
+      omega: 0,
+      pressed: false,
+    };
+  }
+
+  get dropX() {
+    const lo = BALL_R + 6;
+    return lo + (FIELD - 2 * lo) * this.aim;
+  }
+
+  get dropSpeed() {
+    return MIN_SPEED + (MAX_SPEED - MIN_SPEED) * this.power;
+  }
+
+  /** Lay out the blocks for the current wave. */
+  build() {
+    const map = WAVES[(this.wave - 1) % WAVES.length];
+    const extra = Math.floor((this.wave - 1) / WAVES.length);
+    this.blocks = frame();
+    this.gates = [];
+    map.forEach((row, r) => {
+      for (let c = 0; c < row.length; c++) {
+        const ch = row[c];
+        const cx = c * CELL + CELL / 2;
+        const cy = (r + 2) * CELL + CELL / 2;
+        const seed = Math.floor(this.rand() * 1e9);
+        if (ch >= "1" && ch <= "3") {
+          const hp = Math.min(4, Number(ch) + extra);
+          this.blocks.push({ kind: "crack", pts: square(cx, cy, 16), cx, cy, size: 32, hp, maxHp: hp, flash: 0, cool: 0, alive: true, seed });
+        } else if (ch === "S") {
+          this.blocks.push({ kind: "steel", pts: square(cx, cy, 15), cx, cy, size: 30, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed });
+        } else if (ch === "K") {
+          this.blocks.push({ kind: "kick", pts: diamond(cx, cy, 17), cx, cy, size: 34, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed });
+        } else if (ch === "A" || ch === "B") {
+          this.gates.push({ label: ch, x: ch === "A" ? 24 : FIELD - 24, y: cy, size: 30, flash: 0 });
+        }
+      }
+    });
+  }
+
+  get cracksLeft() {
+    return this.blocks.filter((b) => b.kind === "crack" && b.alive).length;
+  }
+
+  private say(text: string) {
+    this.message = text;
+    this.messageT = 2.4;
+  }
+
+  setAim(v: number) {
+    if (this.phase !== "aim") return;
+    this.aim = Math.max(0, Math.min(1, v));
+  }
+
+  setPower(v: number) {
+    if (this.phase !== "aim") return;
+    this.power = Math.max(0, Math.min(1, v));
+  }
+
+  /** Space, the drop button, or a tap: drop the ball, or start over once the game ends. */
+  act() {
+    if (this.phase === "aim") {
+      this.ball = { x: this.dropX, y: RAIL_Y, vx: 0, vy: this.dropSpeed, trail: [] };
+      this.phase = "play";
+      this.stillT = 0;
+      this.events.push({ type: "drop" });
+      this.say(`Ball ${this.ballNo} dropped`);
+    } else if (this.phase === "over") {
+      this.reset();
+    }
+  }
+
+  reset() {
+    this.phase = "aim";
+    this.score = 0;
+    this.ballNo = 1;
+    this.wave = 1;
+    this.cracked = 0;
+    this.build();
+    this.say("Set the drop, then press Space");
+  }
+
+  press(side: -1 | 1, down: boolean) {
+    this.paddles[side < 0 ? 0 : 1].pressed = down;
+  }
+
+  /** Advance by real elapsed seconds, in fixed steps. */
+  update(dt: number) {
+    this.acc = Math.min(this.acc + dt, 0.25);
+    while (this.acc >= STEP) {
+      this.acc -= STEP;
+      this.tick(STEP);
+    }
+  }
+
+  private tick(dt: number) {
+    this.time += dt;
+    if (this.messageT > 0) this.messageT -= dt;
+    for (const b of this.blocks) {
+      if (b.flash > 0) b.flash -= dt;
+      if (b.cool > 0) b.cool -= dt;
+    }
+    for (const g of this.gates) if (g.flash > 0) g.flash -= dt;
+    if (this.gateCool > 0) this.gateCool -= dt;
+
+    // The slider sweeps back and forth across the lower field.
+    const s = this.slider;
+    s.x += s.vx * dt;
+    if (s.x < s.min) { s.x = s.min; s.vx = Math.abs(s.vx); }
+    if (s.x > s.max) { s.x = s.max; s.vx = -Math.abs(s.vx); }
+
+    const h = dt / SUBSTEPS;
+    for (let i = 0; i < SUBSTEPS; i++) {
+      for (const p of this.paddles) {
+        const target = p.pressed ? p.up : p.rest;
+        const speed = p.pressed ? 22 : 13;
+        const diff = target - p.angle;
+        const stepA = Math.sign(diff) * Math.min(Math.abs(diff), speed * h);
+        p.omega = stepA / h;
+        p.angle += stepA;
+      }
+      if (this.phase === "play") this.moveBall(h);
+    }
+
+    if (this.phase === "play") {
+      const b = this.ball;
+      b.trail.push({ x: b.x, y: b.y });
+      if (b.trail.length > 10) b.trail.shift();
+      // Nudge a ball that has come to rest somewhere it can't leave.
+      const sp = Math.hypot(b.vx, b.vy);
+      if (sp < 18 && !this.paddles.some((p) => p.pressed)) this.stillT += dt;
+      else this.stillT = 0;
+      if (this.stillT > 2) {
+        b.vx += (this.rand() < 0.5 ? -1 : 1) * 140;
+        b.vy -= 180;
+        this.stillT = 0;
+      }
+      if (b.y > DRAIN_Y) {
+        this.phase = "drain";
+        this.drainT = 1.1;
+        this.events.push({ type: "drain" });
+        this.say(this.ballNo >= BALLS_PER_GAME ? "Last ball gone" : "Ball lost");
+      }
+    } else if (this.phase === "drain") {
+      this.drainT -= dt;
+      if (this.drainT <= 0) {
+        if (this.ballNo >= BALLS_PER_GAME) {
+          this.phase = "over";
+          this.best = Math.max(this.best, this.score);
+          this.events.push({ type: "over" });
+          this.say("Game over. Space for a new game");
+        } else {
+          this.ballNo++;
+          this.phase = "aim";
+          this.say(`Ball ${this.ballNo}: set the drop`);
+        }
+      }
+    }
+  }
+
+  private bounce(nx: number, ny: number, depth: number, e: number, vel: Vec = { x: 0, y: 0 }) {
+    const b = this.ball;
+    b.x += nx * depth;
+    b.y += ny * depth;
+    const rvx = b.vx - vel.x;
+    const rvy = b.vy - vel.y;
+    const vn = rvx * nx + rvy * ny;
+    if (vn >= 0) return 0;
+    // Bounce along the normal, keep most of the slide along the surface.
+    const tx = rvx - vn * nx;
+    const ty = rvy - vn * ny;
+    b.vx = vel.x + tx * 0.99 - e * vn * nx;
+    b.vy = vel.y + ty * 0.99 - e * vn * ny;
+    return -vn;
+  }
+
+  private moveBall(h: number) {
+    const b = this.ball;
+    b.vy += GRAVITY * h;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > MAX_V) {
+      b.vx *= MAX_V / sp;
+      b.vy *= MAX_V / sp;
+    }
+    b.x += b.vx * h;
+    b.y += b.vy * h;
+    const c = { x: b.x, y: b.y };
+
+    for (const blk of this.blocks) {
+      if (!blk.alive) continue;
+      if (blk.kind !== "wall" && Math.abs(c.x - blk.cx) > blk.size && Math.abs(c.y - blk.cy) > blk.size) continue;
+      const hit = circlePolygon(c, BALL_R, blk.pts);
+      if (!hit) continue;
+      const e = blk.kind === "kick" ? 0.9 : blk.kind === "crack" ? 0.62 : 0.5;
+      const impact = this.bounce(hit.nx, hit.ny, hit.depth, e);
+      c.x = b.x;
+      c.y = b.y;
+      if (blk.kind === "kick" && blk.cool <= 0) {
+        b.vx += hit.nx * 260;
+        b.vy += hit.ny * 260;
+        blk.flash = 0.18;
+        blk.cool = 0.12;
+        this.add(25);
+        this.events.push({ type: "hit", kind: "kick", speed: impact });
+      } else if (blk.kind === "crack" && blk.cool <= 0 && impact > 70) {
+        blk.cool = 0.1;
+        blk.flash = 0.16;
+        blk.hp--;
+        this.add(50 * this.wave);
+        if (blk.hp <= 0) {
+          blk.alive = false;
+          this.cracked++;
+          this.add(300 * this.wave);
+          this.events.push({ type: "crack" });
+          this.say("Cracked");
+          if (this.cracksLeft === 0) this.nextWave();
+        } else {
+          this.events.push({ type: "hit", kind: "crack", speed: impact });
+        }
+      } else if (blk.kind !== "wall" && impact > 90) {
+        this.events.push({ type: "hit", kind: blk.kind, speed: impact });
+      }
+    }
+
+    // The slider: a moving blocker, so its own speed carries into the bounce.
+    const s = this.slider;
+    const sh = circlePolygon(c, BALL_R, [
+      { x: s.x, y: s.y },
+      { x: s.x + s.w, y: s.y },
+      { x: s.x + s.w, y: s.y + s.h },
+      { x: s.x, y: s.y + s.h },
+    ]);
+    if (sh) {
+      this.bounce(sh.nx, sh.ny, sh.depth, 0.55, { x: s.vx, y: 0 });
+      c.x = b.x;
+      c.y = b.y;
+    }
+
+    for (const p of this.paddles) {
+      const tip = { x: p.px + Math.cos(p.angle) * p.len, y: p.py + Math.sin(p.angle) * p.len };
+      const q = closestOnSegment(c, { x: p.px, y: p.py }, tip);
+      const dx = c.x - q.x;
+      const dy = c.y - q.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= BALL_R + p.r || d === 0) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      // The paddle's surface speed at the contact point.
+      const vel = { x: -p.omega * (q.y - p.py), y: p.omega * (q.x - p.px) };
+      const impact = this.bounce(nx, ny, BALL_R + p.r - d, 0.32, vel);
+      c.x = b.x;
+      c.y = b.y;
+      if (impact > 120) this.events.push({ type: "paddle", speed: impact });
+    }
+
+    if (this.gateCool <= 0) {
+      for (const g of this.gates) {
+        if (Math.abs(c.x - g.x) < 12 && Math.abs(c.y - g.y) < 12) {
+          const to = this.gates.find((o) => o !== g);
+          if (!to) break;
+          b.x = to.x;
+          b.y = to.y;
+          // Leave the far gate heading into the field, never into the wall behind it.
+          if ((to.x < FIELD / 2 && b.vx < 0) || (to.x > FIELD / 2 && b.vx > 0)) b.vx = -b.vx;
+          if (Math.abs(b.vx) < 160) b.vx = Math.sign(FIELD / 2 - to.x) * 160;
+          g.flash = to.flash = 0.35;
+          this.gateCool = 0.5;
+          this.add(150);
+          this.events.push({ type: "gate" });
+          this.say(`Gate ${g.label} to ${to.label}`);
+          break;
+        }
+      }
+    }
+  }
+
+  private add(points: number) {
+    this.score += points;
+  }
+
+  private nextWave() {
+    this.add(2000 * this.wave);
+    this.wave++;
+    this.events.push({ type: "wave" });
+    this.say(`Wave ${this.wave}`);
+    // Keep the ball where it is; only the blocks change.
+    const ball = this.ball;
+    this.build();
+    // Don't rebuild a block on top of the ball.
+    for (const blk of this.blocks) {
+      if (blk.kind !== "wall" && Math.hypot(blk.cx - ball.x, blk.cy - ball.y) < blk.size) blk.alive = false;
+    }
+  }
+}

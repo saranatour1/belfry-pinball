@@ -1,28 +1,25 @@
-# Pinball (working title)
+# Splitfall (working title)
 
-An original 3D pinball table in the browser, laid out like the desktop pinball games of the late 90s: a tilted table on the left and a scoreboard on the right with the ball number, score, a message box and a mission box.
+An original ball-drop game on one 2D canvas. Set where the ball drops from the top rail and how fast, let it fall through a square field of blocks, and keep it alive with two paddles at the bottom until it slips between them. Three balls a game.
 
-The table has a left orbit with a spinner, a wire ramp that returns to the right flipper, a dock lane on the right, three bumpers under four top lanes, a two-bumper pocket in the upper left that a firm launch drops into, three mission drop targets, a target bank on each side, slingshots, and a kickback in each outlane. Hit a mission target to choose a mission, shoot the ramp or the dock to accept it, and finish missions to climb nine ranks. The name lives in `src/title.ts` until the game gets a real one.
+- Crack blocks take one to three hits (yellow pips show what's left). Crack them all to clear the wave.
+- Kick diamonds throw the ball back harder, steel blocks never break, and a slider bar sweeps above the paddles.
+- Gates A and B pass the ball from one side of the field to the other.
 
-- `src/game/table.ts` is the table. Physics and the 3D view are both built from it.
-- `src/game/engine.ts` is the physics and the rules. It has no browser code, so `tools/sim.ts` can play it headless.
-- `src/game/view.ts` draws it with Three.js; `src/game/art.ts` paints the playfield; `src/game/sound.ts` synthesizes effects and music with Web Audio.
-- Backend: Convex, with Convex Auth (username + passkey) plus guest names, the aggregate component for the board, the rate limiter, and the static hosting component for the site itself.
+The look: gray and black with white and yellow accents, split strokes on every frame, and a square score panel and square launch panel beside the square field. The name lives in `src/title.ts`.
 
-## Checking the table
-
-```bash
-node tools/sim.ts launch            # which top lane each plunger strength reaches
-node tools/sim.ts flip out.svg      # where each flipper sends the ball, by timing
-node tools/sim.ts bot out.svg 40    # a simple bot plays 40 games and reports
-```
+- `src/drop/engine.ts` is the physics and rules, with no browser code.
+- `src/drop/render.ts` draws everything with the Canvas 2D API.
+- `src/drop/DropGame.tsx` mounts the canvas and handles keys, mouse and touch.
+- `tools/drop-sim.ts` plays games headless with a simple bot: `node tools/drop-sim.ts 20`.
+- Backend: Convex, with Convex Auth (username + passkey) plus guest names, the aggregate component for the board, the rate limiter, and the static hosting component for the site itself. The board's `bells` field holds blocks cracked.
 
 ## Controls
 
-- Flippers: `Z` and `/`, the arrow keys, or tap the left or right half of the table
-- Launch: hold `Space` or `↓` and let go, or hold the right half of the table
-- Nudge: `X`, `↑` or `.`, or the Nudge button
-- Pause: `P` or `Esc`. New game: `F2`
+- Drop point: `←` `→`, the slider, or drag along the top of the field
+- Speed: `↑` `↓` or the slider (`Shift` for bigger steps)
+- Drop: `Space`, `Enter` or the Drop button
+- Paddles: `Z` and `/`, the arrow keys once the ball is in play, or tap either half of the field
 
 ## Develop
 
