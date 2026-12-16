@@ -68,12 +68,16 @@ export function DropGame({
       } else if (within(p, near(UI.powerTrack)) && game.phase === "aim") {
         drag = "power";
         game.setPower(trackValue(UI.powerTrack, p.x));
+      } else if (within(p, UI.modeDrop)) {
+        game.setMode("drop");
+      } else if (within(p, UI.modeShoot)) {
+        game.setMode("shoot");
       } else if (within(p, UI.button)) {
         game.act();
       } else if (inField(p)) {
         const fx = (p.x - FIELD_BOX.x) / FIELD_BOX.size;
         const fy = (p.y - FIELD_BOX.y) / FIELD_BOX.size;
-        if (game.phase === "aim" && fy < 0.25) {
+        if (game.phase === "aim" && game.mode === "drop" && fy < 0.25) {
           // Drag along the top strip to move the drop point.
           drag = "field";
           game.setAim(fx);
@@ -96,8 +100,9 @@ export function DropGame({
       else if (drag === "power") game.setPower(trackValue(UI.powerTrack, p.x));
       else if (drag === "field") game.setAim((p.x - FIELD_BOX.x) / FIELD_BOX.size);
       hover = within(p, UI.button) ? "button" : null;
+      const onMode = within(p, UI.modeDrop) || within(p, UI.modeShoot);
       canvas.style.cursor =
-        hover || within(p, near(UI.aimTrack)) || within(p, near(UI.powerTrack)) ? "pointer" : "default";
+        hover || onMode || within(p, near(UI.aimTrack)) || within(p, near(UI.powerTrack)) ? "pointer" : "default";
     };
     const onUp = (e: PointerEvent) => {
       drag = null;
@@ -116,10 +121,13 @@ export function DropGame({
       else if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
         // Arrows aim while the ball waits, and work the paddles once it is in play.
         const side = e.code === "ArrowLeft" ? -1 : 1;
-        if (game.phase === "aim" && down) game.setAim(game.aim + side * (e.shiftKey ? 0.1 : 0.02));
+        // In shoot mode, left turns the barrel left, which is a bigger angle.
+        if (game.phase === "aim" && down) game.setAim(game.aim + side * (game.mode === "shoot" ? -1 : 1) * (e.shiftKey ? 0.1 : 0.02));
         else if (game.phase !== "aim") game.press(side, down);
       } else if (e.code === "ArrowUp" || e.code === "ArrowDown") {
         if (down) game.setPower(game.power + (e.code === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 0.1 : 0.02));
+      } else if (e.code === "KeyM" && down && !e.repeat) {
+        game.setMode(game.mode === "drop" ? "shoot" : "drop");
       } else if ((e.code === "Space" || e.code === "Enter") && down && !e.repeat) {
         game.act();
       } else used = false;

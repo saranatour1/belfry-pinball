@@ -65,15 +65,40 @@ export interface Slime {
 
 const SLIME_DRAG = 3.2;
 
-/** The ramp: a curved lane in the top-left corner, between the rounded wall and an inner rail. */
+/**
+ * The ramps: a curved lane in each top corner, between the rounded wall and an inner rail.
+ * Given for the left one; the right one is its mirror image.
+ */
 export const RAMP = { cx: 100, cy: 100, outer: 100, inner: 72, from: 195, to: 255 };
-/** The windmill: a bar turning on a hub in the top right. */
-export const WINDMILL = { x: 480, y: 52, half: 22, r: 4, omega: 2.6 };
-/** The wind turbine: three blades on the right, blowing a stream of air to the left. */
-export const TURBINE = { x: 548, y: 344, len: 22, r: 3.5, omega: 5 };
-export const WIND = { x0: 300, x1: 534, y0: 326, y1: 362, force: 520 };
+export const RAMP_SIDES = [-1, 1] as const;
+/** The windmill: a bar turning on a hub near the top. */
+export const WINDMILL = { x: 420, y: 56, half: 22, r: 4, omega: 2.6 };
+/** The corner shooter, on top of the right guide: fires the ball up and to the left. */
+export const SHOOTER = { x: 584, y: 418, maxAngle: 50 };
+
+/** A wind turbine: three spinning blades, and a stream of air blowing away from it. */
+export interface Turbine {
+  x: number;
+  y: number;
+  len: number;
+  r: number;
+  omega: number;
+  angle: number;
+  hit: number;
+  /** Which way the wind blows: -1 left, 1 right. */
+  dir: -1 | 1;
+  wind: { x0: number; x1: number; y0: number; y1: number };
+  force: number;
+}
+
+function turbine(x: number, y: number, len: number, dir: -1 | 1, reach: number): Turbine {
+  const x0 = dir < 0 ? x - len - reach : x + len;
+  const x1 = dir < 0 ? x - len : x + len + reach;
+  return { x, y, len, r: 3.5, omega: 5 * -dir, angle: 0, hit: 9, dir, wind: { x0, x1, y0: y - 18, y1: y + 18 }, force: 520 };
+}
+
 /** Cells the fixed pieces sit on, kept clear of random extras. */
-const RESERVED = ["11,1", "12,1", "13,1", "12,8", "13,8", "12,9", "13,9", "1,2", "2,2", "1,1", "2,1"];
+const RESERVED = ["9,1", "10,1", "11,1", "12,8", "13,8", "12,9", "13,9", "1,2", "2,2", "1,1", "2,1", "12,2", "13,2", "12,1", "13,1"];
 
 /**
  * The pieces a crack block is cut into, one per hit, around its center.
@@ -335,16 +360,17 @@ export class Game {
   /** The wave's own slime; roll() adds random patches to these. */
   private mapSlimes: Slime[] = [];
   shards: Shard[] = [];
-  /** Angles of the windmill bar and the turbine, in radians. */
+  /** The windmill bar's angle, in radians, and seconds since it was last hit. */
   windmill = 0;
-  turbine = 0;
-  /** Seconds since the windmill or turbine was last hit, for their flash. */
   windmillHit = 9;
-  turbineHit = 9;
-  /** Seconds since the last ramp run, for its lights. */
-  rampLit = 9;
-  /** Where the ball came into the ramp lane: from the left wall, from the top, or not in it. */
-  private rampFrom: "left" | "top" | null = null;
+  /** The fixed turbine on the right, then this round's random ones. */
+  turbines: Turbine[] = [turbine(548, 344, 22, -1, 214)];
+  /** Per ramp (left, right): seconds since its last run, for its lights. */
+  rampLit = [9, 9];
+  /** Per ramp: where the ball came into the lane, the side wall or the top, or null when not in it. */
+  private rampFrom: ("side" | "top" | null)[] = [null, null];
+  /** Drop from the top rail, or shoot from the bottom-right corner. */
+  mode: "drop" | "shoot" = "drop";
   /** Whether the ball is in the wind right now. */
   windy = false;
   /** Whether the ball is in slime right now. */
@@ -397,6 +423,20 @@ export class Game {
       omega: 0,
       pressed: false,
     };
+  }
+
+  /** In shoot mode: the shot's direction, from straight up (aim 0) to up and to the left. */
+  get shotDir() {
+    const a = (this.aim * SHOOTER.maxAngle * Math.PI) / 180;
+    return { x: -Math.sin(a), y: -Math.cos(a) };
+  }
+
+  setMode(mode: "drop" | "shoot") {
+    if (this.phase !== "aim" || this.mode === mode) return;
+    this.mode = mode;
+    // Start a shot straight-ish up, and a drop in the middle.
+    this.aim = mode === "shoot" ? 0.15 : 0.5;
+    this.say(mode === "shoot" ? "Set the shot, then press Space" : "Set the drop, then press Space");
   }
 
   get dropX() {
@@ -467,6 +507,21 @@ export class Game {
         take(c, row);
         break;
       }
+    }
+
+    // One or two more turbines, each on an empty 3 x 3 patch, blowing toward the middle.
+    this.turbines = [this.turbines[0]];
+    const wantT = 1 + Math.floor(r() * 2);
+    for (const [c, row] of shuffled) {
+      if (this.turbines.length > wantT) break;
+      let open = true;
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) if (!cellFree(c + dc, row + dr)) open = false;
+      if (!open || row > 8) continue;
+      const p = center(c, row);
+      if (!clearOfBall(p) || this.turbines.some((t) => Math.abs(t.y - p.y) < 40)) continue;
+      const dir = p.x < FIELD / 2 ? 1 : -1;
+      this.turbines.push(turbine(p.x, p.y, 17, dir, 150));
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) take(c + dc, row + dr);
     }
 
     this.bumpers = [];
@@ -547,11 +602,16 @@ export class Game {
   /** Space, the drop button, or a tap: drop the ball, or start over once the game ends. */
   act() {
     if (this.phase === "aim") {
-      this.ball = { x: this.dropX, y: RAIL_Y, vx: 0, vy: this.dropSpeed, trail: [] };
+      if (this.mode === "shoot") {
+        const d = this.shotDir;
+        this.ball = { x: SHOOTER.x, y: SHOOTER.y, vx: d.x * this.dropSpeed, vy: d.y * this.dropSpeed, trail: [] };
+      } else {
+        this.ball = { x: this.dropX, y: RAIL_Y, vx: 0, vy: this.dropSpeed, trail: [] };
+      }
       this.phase = "play";
       this.stillT = 0;
       this.events.push({ type: "drop" });
-      this.say(`Ball ${this.ballNo} dropped`);
+      this.say(`Ball ${this.ballNo} ${this.mode === "shoot" ? "shot" : "dropped"}`);
     } else if (this.phase === "over") {
       this.reset();
     }
@@ -595,10 +655,13 @@ export class Game {
       if (bp.cool > 0) bp.cool -= dt;
     }
     this.windmill += WINDMILL.omega * dt;
-    this.turbine += TURBINE.omega * dt;
     this.windmillHit += dt;
-    this.turbineHit += dt;
-    this.rampLit += dt;
+    for (const t of this.turbines) {
+      t.angle += t.omega * dt;
+      t.hit += dt;
+    }
+    this.rampLit[0] += dt;
+    this.rampLit[1] += dt;
     for (const sh of this.shards) {
       sh.vy += GRAVITY * dt;
       sh.x += sh.vx * dt;
@@ -684,48 +747,52 @@ export class Game {
     return true;
   }
 
-  /** The rounded top-left corner and the ramp's inner rail. A full run along the lane scores. */
-  private rampWall(c: Vec) {
+  /**
+   * A rounded top corner and its ramp's inner rail (i: 0 left, 1 right). The right ramp is worked
+   * out as the left one in a mirrored frame. A full run along the lane scores.
+   */
+  private rampWall(c: Vec, i: 0 | 1) {
     const R = RAMP;
-    if (c.x > R.cx || c.y > R.cy) {
-      this.rampFrom = null;
+    const m = i === 0 ? 1 : -1;
+    const lx = i === 0 ? c.x : FIELD - c.x;
+    if (lx > R.cx || c.y > R.cy) {
+      this.rampFrom[i] = null;
       return;
     }
-    const dx = c.x - R.cx;
+    const dx = lx - R.cx;
     const dy = c.y - R.cy;
     const d = Math.hypot(dx, dy);
     if (d === 0) return;
     const nx = dx / d;
     const ny = dy / d;
     // Outer wall: keep the ball inside the curve.
-    if (d > R.outer - BALL_R) this.bounce(-nx, -ny, d - (R.outer - BALL_R), 0.55);
+    if (d > R.outer - BALL_R) this.bounce(-nx * m, -ny, d - (R.outer - BALL_R), 0.55);
     // Inner rail: an arc, so test against its nearest point.
     const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
     const clamped = Math.max(R.from, Math.min(R.to, deg)) * (Math.PI / 180);
     const q = { x: R.cx + Math.cos(clamped) * R.inner, y: R.cy + Math.sin(clamped) * R.inner };
     const b = this.ball;
-    const qx = b.x - q.x;
+    const qx = (i === 0 ? b.x : FIELD - b.x) - q.x;
     const qy = b.y - q.y;
     const qd = Math.hypot(qx, qy);
-    if (qd < BALL_R + 3 && qd > 0) this.bounce(qx / qd, qy / qd, BALL_R + 3 - qd, 0.45);
+    if (qd < BALL_R + 3 && qd > 0) this.bounce((qx / qd) * m, qy / qd, BALL_R + 3 - qd, 0.45);
     // Lane sensor: entered at one end, left by the other.
-    const inLane = d > R.inner + 3;
-    if (!inLane) {
-      this.rampFrom = null;
+    if (d <= R.inner + 3) {
+      this.rampFrom[i] = null;
       return;
     }
-    // A ball that drops straight into the lane counts from the end it is nearer.
-    if (this.rampFrom === null) this.rampFrom = deg < (R.from + R.to) / 2 ? "left" : "top";
-    if (deg < R.from + 4 && this.rampFrom === "top") this.rampRun();
-    else if (deg > R.to - 4 && this.rampFrom === "left") this.rampRun();
+    // A ball that drops or flies straight into the lane counts from the end it is nearer.
+    if (this.rampFrom[i] === null) this.rampFrom[i] = deg < (R.from + R.to) / 2 ? "side" : "top";
+    if (deg < R.from + 4 && this.rampFrom[i] === "top") this.rampRun(i);
+    else if (deg > R.to - 4 && this.rampFrom[i] === "side") this.rampRun(i);
   }
 
-  private rampRun() {
-    this.rampFrom = null;
-    this.rampLit = 0;
+  private rampRun(i: 0 | 1) {
+    this.rampFrom[i] = null;
+    this.rampLit[i] = 0;
     this.add(500);
     this.events.push({ type: "gate" });
-    this.say("Ramp");
+    this.say(i === 0 ? "Left ramp" : "Right ramp");
   }
 
   private bounce(nx: number, ny: number, depth: number, e: number, vel: Vec = { x: 0, y: 0 }) {
@@ -799,10 +866,19 @@ export class Game {
       }
     }
 
-    this.windy = b.x > WIND.x0 && b.x < WIND.x1 && b.y > WIND.y0 && b.y < WIND.y1;
-    if (this.windy) b.vx -= WIND.force * h;
+    this.windy = false;
+    for (const t of this.turbines) {
+      const w = t.wind;
+      if (b.x > w.x0 && b.x < w.x1 && b.y > w.y0 && b.y < w.y1) {
+        this.windy = true;
+        b.vx += t.dir * t.force * h;
+      }
+    }
 
-    this.rampWall(c);
+    this.rampWall(c, 0);
+    c.x = b.x;
+    c.y = b.y;
+    this.rampWall(c, 1);
     c.x = b.x;
     c.y = b.y;
 
@@ -816,24 +892,25 @@ export class Game {
       }
       this.windmillHit = 0;
     }
-    const t = TURBINE;
-    for (let i = 0; i < 3; i++) {
-      const a = this.turbine + (i * Math.PI * 2) / 3;
-      const tip = { x: t.x + Math.cos(a) * t.len, y: t.y + Math.sin(a) * t.len };
-      if (this.spinHit(c, t, tip, t.r, t, t.omega, 0.6)) {
-        if (this.turbineHit > 0.15) {
-          this.add(40);
-          this.events.push({ type: "hit", kind: "kick", speed: 200 });
+    for (const t of this.turbines) {
+      for (let i = 0; i < 3; i++) {
+        const a = t.angle + (i * Math.PI * 2) / 3;
+        const tip = { x: t.x + Math.cos(a) * t.len, y: t.y + Math.sin(a) * t.len };
+        if (this.spinHit(c, t, tip, t.r, t, t.omega, 0.6)) {
+          if (t.hit > 0.15) {
+            this.add(40);
+            this.events.push({ type: "hit", kind: "kick", speed: 200 });
+          }
+          t.hit = 0;
         }
-        this.turbineHit = 0;
       }
-    }
-    // The hub itself.
-    const hd = Math.hypot(c.x - t.x, c.y - t.y);
-    if (hd < BALL_R + 6 && hd > 0) {
-      this.bounce((c.x - t.x) / hd, (c.y - t.y) / hd, BALL_R + 6 - hd, 0.5);
-      c.x = b.x;
-      c.y = b.y;
+      // The hub itself.
+      const hd = Math.hypot(c.x - t.x, c.y - t.y);
+      if (hd < BALL_R + 6 && hd > 0) {
+        this.bounce((c.x - t.x) / hd, (c.y - t.y) / hd, BALL_R + 6 - hd, 0.5);
+        c.x = b.x;
+        c.y = b.y;
+      }
     }
 
     for (const bp of this.bumpers) {

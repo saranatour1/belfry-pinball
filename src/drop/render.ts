@@ -4,7 +4,7 @@
  * of W x H and scaled to fit.
  */
 import {
-  BALL_R, BALLS_PER_GAME, FIELD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, TURBINE, WIND, WINDMILL, tilePieces,
+  BALL_R, BALLS_PER_GAME, FIELD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, SHOOTER, WINDMILL, tilePieces, type Turbine,
   type Block, type Bumper, type Game, type Rope, type Shard, type Slime, type Vec,
 } from "./engine.ts";
 
@@ -24,6 +24,8 @@ export const UI = {
   aimTrack: { x: LAUNCH_BOX.x + PAD, y: LAUNCH_BOX.y + 96, w: SIDE - 2 * PAD },
   powerTrack: { x: LAUNCH_BOX.x + PAD, y: LAUNCH_BOX.y + 168, w: SIDE - 2 * PAD },
   button: { x: LAUNCH_BOX.x + PAD, y: LAUNCH_BOX.y + 206, w: SIDE - 2 * PAD, h: 56 },
+  modeDrop: { x: LAUNCH_BOX.x + SIDE - PAD - 132, y: LAUNCH_BOX.y + PAD - 2, w: 66, h: 22 },
+  modeShoot: { x: LAUNCH_BOX.x + SIDE - PAD - 66, y: LAUNCH_BOX.y + PAD - 2, w: 66, h: 22 },
 };
 
 const C = {
@@ -304,9 +306,15 @@ function drawSlime(ctx: CanvasRenderingContext2D, sl: Slime, t: number, active: 
 }
 
 /** The ramp lane in the top-left corner: a rounded wall, an inner rail, and chevrons along the lane. */
-function drawRamp(ctx: CanvasRenderingContext2D, g: Game) {
+function drawRamp(ctx: CanvasRenderingContext2D, g: Game, i: 0 | 1) {
   const R = RAMP;
-  const lit = g.rampLit < 0.6;
+  const lit = g.rampLit[i] < 0.6;
+  // The right ramp is the left one drawn in a mirror.
+  ctx.save();
+  if (i === 1) {
+    ctx.translate(FIELD, 0);
+    ctx.scale(-1, 1);
+  }
   const rad = (d: number) => (d * Math.PI) / 180;
   // Fill the corner outside the curve so it reads as solid.
   ctx.fillStyle = "#0e0e0f";
@@ -347,10 +355,10 @@ function drawRamp(ctx: CanvasRenderingContext2D, g: Game) {
   }
   // Chevrons along the lane, lighting in sequence after a run.
   const mid = (R.inner + R.outer) / 2 + 1;
-  for (let i = 0; i < 5; i++) {
-    const d = R.from + 6 + i * ((R.to - R.from - 12) / 4);
+  for (let k = 0; k < 5; k++) {
+    const d = R.from + 6 + k * ((R.to - R.from - 12) / 4);
     const a = rad(d);
-    const on = lit && Math.floor(g.rampLit * 16) % 5 === i;
+    const on = lit && Math.floor(g.rampLit[i] * 16) % 5 === k;
     ctx.save();
     ctx.translate(R.cx + Math.cos(a) * mid, R.cy + Math.sin(a) * mid);
     ctx.rotate(a + Math.PI / 2);
@@ -361,7 +369,8 @@ function drawRamp(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.stroke();
     ctx.restore();
   }
-  label(ctx, "ramp", 22, 120, C.mid, 8);
+  ctx.restore();
+  label(ctx, "ramp", i === 0 ? 22 : FIELD - 22, 120, C.mid, 8, i === 0 ? "left" : "right");
 }
 
 function drawWindmill(ctx: CanvasRenderingContext2D, g: Game) {
@@ -394,38 +403,40 @@ function drawWindmill(ctx: CanvasRenderingContext2D, g: Game) {
 }
 
 /** The wind turbine: a mast, three blades, and streaks of wind blowing left. */
-function drawTurbine(ctx: CanvasRenderingContext2D, g: Game) {
-  const t = TURBINE;
-  // Wind streaks, moving left through the stream.
+/** A wind turbine: a mast, three blades, and streaks of wind blowing away from it. */
+function drawTurbine(ctx: CanvasRenderingContext2D, g: Game, t: Turbine, fixed: boolean) {
+  const w = t.wind;
+  const inWind = g.phase === "play" && g.ball.x > w.x0 && g.ball.x < w.x1 && g.ball.y > w.y0 && g.ball.y < w.y1;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(WIND.x0, WIND.y0, WIND.x1 - WIND.x0, WIND.y1 - WIND.y0);
+  ctx.rect(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0);
   ctx.clip();
-  ctx.strokeStyle = g.windy ? "rgba(244,244,242,0.5)" : "rgba(244,244,242,0.18)";
+  ctx.strokeStyle = inWind ? "rgba(244,244,242,0.5)" : "rgba(244,244,242,0.18)";
   ctx.lineWidth = 1;
   ctx.setLineDash([10, 14]);
   for (let i = 0; i < 4; i++) {
-    const y = WIND.y0 + 5 + i * ((WIND.y1 - WIND.y0 - 10) / 3);
-    ctx.lineDashOffset = g.time * (120 + i * 25);
+    const y = w.y0 + 5 + i * ((w.y1 - w.y0 - 10) / 3);
+    ctx.lineDashOffset = -t.dir * g.time * (120 + i * 25);
     ctx.beginPath();
-    ctx.moveTo(WIND.x0, y); ctx.lineTo(WIND.x1, y);
+    ctx.moveTo(w.x0, y); ctx.lineTo(w.x1, y);
     ctx.stroke();
   }
   ctx.restore();
-  label(ctx, "← wind", WIND.x1 - 20, WIND.y1 + 11, C.mid, 8, "right");
-  // Mast down to the floor of the stream.
+  if (fixed) label(ctx, "← wind", w.x1 - 20, w.y1 + 11, C.mid, 8, "right");
+  // Mast down from the hub.
+  const mast = fixed ? 34 : 24;
   ctx.strokeStyle = C.mid;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(t.x, t.y); ctx.lineTo(t.x, t.y + 34);
+  ctx.moveTo(t.x, t.y); ctx.lineTo(t.x, t.y + mast);
   ctx.stroke();
   ctx.fillStyle = C.mid;
-  ctx.fillRect(t.x - 8, t.y + 33, 16, 3);
-  const lit = g.turbineHit < 0.15;
+  ctx.fillRect(t.x - 8, t.y + mast - 1, 16, 3);
+  const lit = t.hit < 0.15;
   ctx.lineCap = "round";
   for (let i = 0; i < 3; i++) {
-    const a = g.turbine + (i * Math.PI * 2) / 3;
-    const tip = { x: t.x + Math.cos(a) * t.len, y: t.y + Math.sin(a) * t.len };
+    const an = t.angle + (i * Math.PI * 2) / 3;
+    const tip = { x: t.x + Math.cos(an) * t.len, y: t.y + Math.sin(an) * t.len };
     ctx.strokeStyle = C.dim;
     ctx.lineWidth = t.r * 2;
     ctx.beginPath();
@@ -443,6 +454,29 @@ function drawTurbine(ctx: CanvasRenderingContext2D, g: Game) {
   ctx.strokeStyle = C.yellow;
   ctx.lineWidth = 1.5;
   ctx.stroke();
+}
+
+/** The corner shooter: a square housing on the right guide, its barrel turned to the shot angle. */
+function drawShooter(ctx: CanvasRenderingContext2D, g: Game) {
+  const s = SHOOTER;
+  const ready = g.phase === "aim" && g.mode === "shoot";
+  const d = g.mode === "shoot" ? g.shotDir : { x: 0, y: -1 };
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(Math.atan2(d.y, d.x) + Math.PI / 2);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(-7, -22, 14, 22);
+  ctx.strokeStyle = ready ? C.yellow : C.mid;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-7, -22, 14, 22);
+  ctx.restore();
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(s.x - 12, s.y - 2, 24, 16);
+  ctx.strokeStyle = ready ? C.text : C.mid;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(s.x - 12, s.y - 2, 24, 16);
+  ctx.fillStyle = ready ? C.yellow : C.dim;
+  ctx.fillRect(s.x - 3, s.y + 3, 6, 6);
 }
 
 function drawField(ctx: CanvasRenderingContext2D, g: Game) {
@@ -533,8 +567,10 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.fillText(gt.label, gt.x, gt.y + 0.5);
   }
 
-  drawRamp(ctx, g);
-  drawTurbine(ctx, g);
+  drawRamp(ctx, g, 0);
+  drawRamp(ctx, g, 1);
+  g.turbines.forEach((t, i) => drawTurbine(ctx, g, t, i === 0));
+  drawShooter(ctx, g);
   for (const b of g.blocks) if (b.alive && b.kind !== "wall") drawBlock(ctx, b);
   drawWindmill(ctx, g);
   for (const r of g.ropes) drawRope(ctx, r);
@@ -575,8 +611,25 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.fill();
   }
 
+  // The shot preview, while aiming in shoot mode: a dashed arc along the path it will take.
+  if (g.phase === "aim" && g.mode === "shoot") {
+    const d = g.shotDir;
+    const v = g.dropSpeed;
+    ctx.save();
+    ctx.setLineDash([3, 5]);
+    ctx.strokeStyle = C.yellow;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(SHOOTER.x, SHOOTER.y);
+    // About a third of a second of flight, under plain gravity.
+    for (let t = 0; t <= 0.34; t += 0.02) ctx.lineTo(SHOOTER.x + d.x * v * t, SHOOTER.y + d.y * v * t + 410 * t * t);
+    ctx.stroke();
+    ctx.restore();
+    drawBall(ctx, { x: SHOOTER.x, y: SHOOTER.y }, []);
+  }
+
   // The drop carriage and its preview, while aiming.
-  if (g.phase === "aim") {
+  if (g.phase === "aim" && g.mode === "drop") {
     const x = g.dropX;
     const len = 40 + g.power * 150;
     ctx.save();
@@ -732,9 +785,19 @@ function drawLaunch(ctx: CanvasRenderingContext2D, g: Game, hover: string | null
 
   const aiming = g.phase === "aim";
   label(ctx, "launch", x + PAD, y + PAD + 12, C.text, 12);
-  label(ctx, aiming ? "ready" : g.phase === "over" ? "game over" : "in play", x + size - PAD, y + PAD + 12, aiming ? C.yellow : C.soft, 10, "right");
+  // Drop or shoot: a two-part switch with a split frame around the chosen half.
+  for (const [mode, r] of [["drop", UI.modeDrop], ["shoot", UI.modeShoot]] as const) {
+    const on = g.mode === mode;
+    ctx.fillStyle = on ? (aiming ? C.yellow : C.mid) : C.bg;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = on ? C.text : C.dim;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    label(ctx, mode, r.x + r.w / 2, r.y + r.h / 2 + 4, on ? C.bg : aiming ? C.soft : C.dim, 10, "center");
+  }
 
-  slider(ctx, UI.aimTrack, g.aim, "drop point", `${Math.round(g.aim * 100)}%`, aiming);
+  const shoot = g.mode === "shoot";
+  slider(ctx, UI.aimTrack, g.aim, shoot ? "angle" : "drop point", shoot ? `${Math.round(g.aim * SHOOTER.maxAngle)}°` : `${Math.round(g.aim * 100)}%`, aiming);
   slider(ctx, UI.powerTrack, g.power, "speed", `${Math.round(g.power * 100)}%`, aiming);
 
   const b = UI.button;
@@ -747,11 +810,11 @@ function drawLaunch(ctx: CanvasRenderingContext2D, g: Game, hover: string | null
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.letterSpacing = "0.2em";
-  ctx.fillText(g.phase === "over" ? "NEW GAME" : aiming ? "DROP" : "BALL LIVE", b.x + b.w / 2, b.y + b.h / 2 + 1);
+  ctx.fillText(g.phase === "over" ? "NEW GAME" : aiming ? (shoot ? "SHOOT" : "DROP") : "BALL LIVE", b.x + b.w / 2, b.y + b.h / 2 + 1);
   ctx.letterSpacing = "0px";
 
   const ky = y + size - PAD - 8;
-  label(ctx, "← → aim   ↑ ↓ speed   space drop", x + PAD, ky - 18, C.mid, 9);
+  label(ctx, "← → aim   ↑ ↓ speed   space go   m mode", x + PAD, ky - 18, C.mid, 9);
   label(ctx, "z  /  paddles   or tap each half", x + PAD, ky, C.mid, 9);
 }
 

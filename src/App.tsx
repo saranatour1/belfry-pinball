@@ -135,7 +135,11 @@ function HowTo() {
     <section aria-labelledby="howto-title">
       <h2 id="howto-title">How to play</h2>
       <dl className="keys">
-        <dt>Drop point</dt>
+        <dt>Drop or shoot</dt>
+        <dd>
+          <kbd>M</kbd> or the Drop / Shoot switch. Drop lets the ball fall from the top rail. Shoot fires it from the bottom-right corner.
+        </dd>
+        <dt>Drop point or angle</dt>
         <dd>
           <kbd>←</kbd> <kbd>→</kbd>, the drop point slider, or drag along the top of the field
         </dd>
@@ -169,10 +173,10 @@ function HowTo() {
           <strong>Gates.</strong> A ball that goes into gate A comes out of gate B on the other side, and the other way around.
         </li>
         <li>
-          <strong>Ramp.</strong> Send the ball up the left wall or into the top-left corner to ride the curved ramp for a big bonus.
+          <strong>Ramps.</strong> Each top corner has a curved ramp lane. Ride one end to end for a big bonus. A strong shot straight up from the corner shooter runs the right ramp.
         </li>
         <li>
-          <strong>Windmill and turbine.</strong> The windmill bar at the top and the turbine on the right spin and knock the ball. The turbine also blows the ball to the left while it is in the wind.
+          <strong>Windmill and turbines.</strong> The windmill bar at the top and the turbines spin and knock the ball. Each turbine also blows a stream of wind that pushes the ball sideways. The big one on the right is always there, and one or two more turn up at random for each ball.
         </li>
         <li>
           <strong>Slime.</strong> The yellow blobs slow the ball down while it is inside them. One sits by gate B, and more turn up at random.
