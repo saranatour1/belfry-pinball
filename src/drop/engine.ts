@@ -65,7 +65,7 @@ export interface Slime {
   seed: number;
 }
 
-const SLIME_DRAG = 3.2;
+const SLIME_DRAG = 2;
 
 /** The onboarding, one step at a time. Each step ends when the player does what it asks. */
 export const COACH = [
@@ -85,8 +85,8 @@ export interface Glue {
   seed: number;
 }
 /** Presses it takes to break free, and how fast the struggle fades between presses. */
-export const GLUE_NEED = 24;
-const GLUE_DECAY = 4.5;
+export const GLUE_NEED = 16;
+const GLUE_DECAY = 3;
 /** The ball stuck in glue: where it sits, and how far its struggle has got. */
 export interface Stuck {
   glue: Glue;
