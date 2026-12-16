@@ -23,12 +23,14 @@ The look: gray and black with white and yellow accents, split strokes on every f
 
 ## Controls
 
+A short onboarding walks through these on the first visit (Esc skips it).
+
 - Drop or shoot: `M` or the Drop / Shoot switch
 
-- Drop point: `←` `→`, the slider, or drag along the top of the field
+- Drop point: hold `F` to slide the ball back and forth, or `←` `→`, the slider, or drag along the top of the field
 - Speed: `↑` `↓` or the slider (`Shift` for bigger steps)
 - Drop: `Space`, `Enter` or the Drop button
-- Paddles: `Z` and `/`, the arrow keys once the ball is in play, or tap either half of the field
+- Paddles: `A` (or `Z`) for the left, `D` (or `L`) for the right, the arrow keys once the ball is in play, or tap either half of the field
 - Music and sound: the Music and Sound buttons in the top bar. Both are made live with the Web Audio API (an original loop and synthesized effects), with no audio files.
 
 ## Develop

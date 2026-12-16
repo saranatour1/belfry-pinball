@@ -6,7 +6,16 @@ import { GLUE_NEED } from "./engine.ts";
 import { Sound } from "./sound.ts";
 
 const LEFT_PADDLE = new Set(["KeyZ", "ShiftLeft", "KeyA"]);
-const RIGHT_PADDLE = new Set(["Slash", "ShiftRight", "KeyL"]);
+const RIGHT_PADDLE = new Set(["KeyD", "KeyL", "ShiftRight"]);
+const ONBOARDED = "splitfall-onboarded";
+
+function onboarded() {
+  try {
+    return localStorage.getItem(ONBOARDED) === "1";
+  } catch {
+    return false;
+  }
+}
 
 type Drag = "aim" | "power" | "field" | null;
 
@@ -40,6 +49,9 @@ export function DropGame({
     // For screenshots and poking at the game from the console while developing.
     if (import.meta.env.DEV) (window as unknown as { drop: Game }).drop = game;
     game.calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // First visit: walk through the controls once.
+    if (!onboarded()) game.coach = 0;
+    let coaching = game.coach !== null;
     let scale = 1;
     let hover: string | null = null;
     let drag: Drag = null;
@@ -140,6 +152,10 @@ export function DropGame({
         else if (game.phase !== "aim") game.press(side, down);
       } else if (e.code === "ArrowUp" || e.code === "ArrowDown") {
         if (down) game.setPower(game.power + (e.code === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 0.1 : 0.02));
+      } else if (e.code === "KeyF") {
+        game.slide(down);
+      } else if (e.code === "Escape" && down && game.coach !== null) {
+        game.skipCoach();
       } else if (e.code === "KeyM" && down && !e.repeat) {
         game.setMode(game.mode === "drop" ? "shoot" : "drop");
       } else if ((e.code === "Space" || e.code === "Enter") && down && !e.repeat) {
@@ -163,6 +179,14 @@ export function DropGame({
       game.update(Math.min(0.1, (now - last) / 1000));
       last = now;
       sound.setLive(game.phase === "play");
+      if (coaching && game.coach === null) {
+        coaching = false;
+        try {
+          localStorage.setItem(ONBOARDED, "1");
+        } catch {
+          // Storage blocked: the onboarding shows again next visit.
+        }
+      }
       for (const ev of game.events) {
         sound.play(ev, game.stuck ? Math.min(1, game.stuck.meter / GLUE_NEED) : 0);
         if (ev.type === "over") {
@@ -209,6 +233,7 @@ export function DropGame({
               soundRef.current.unlock();
               soundRef.current.setMusic(!audio.music);
               setAudio(soundRef.current.prefs);
+              canvasRef.current?.focus();
             }}
           >
             Music {audio.music ? "on" : "off"}
@@ -220,11 +245,24 @@ export function DropGame({
               soundRef.current.unlock();
               soundRef.current.setSound(!audio.sound);
               setAudio(soundRef.current.prefs);
+              canvasRef.current?.focus();
             }}
           >
             Sound {audio.sound ? "on" : "off"}
           </button>
           {menu}
+          <button
+            type="button"
+            onClick={() => {
+              soundRef.current.unlock();
+              gameRef.current.startCoach();
+              setOver(false);
+              // Hand the keys back to the game, so F and Space work straight away.
+              canvasRef.current?.focus();
+            }}
+          >
+            How to play
+          </button>
         </div>
       </nav>
       <canvas
@@ -235,7 +273,7 @@ export function DropGame({
       />
       {over && afterGame && <div className="drop-after" role="status">{afterGame}</div>}
       <p className="visually-hidden">
-        Left and right arrows aim, up and down set the speed, Space drops. Z and slash work the paddles. When the ball is stuck in glue, mash Space to break it free.
+        Hold F to slide the drop point, or use the left and right arrows. Up and down set the speed, Space drops. A works the left paddle, D or L the right. When the ball is stuck in glue, mash Space to break it free.
       </p>
     </main>
   );

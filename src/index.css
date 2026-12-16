@@ -99,19 +99,6 @@ button { font: inherit; }
 }
 .dialog::backdrop { background: #0b0b0cd9; }
 .dialog-close { float: right; border: 1px solid var(--dim); background: none; color: var(--ink); padding: 0.25rem 0.7rem; cursor: pointer; }
-.keys { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.9rem; margin: 0 0 1rem; font-size: 0.925rem; }
-.keys dt { color: var(--ink-soft); }
-.keys dd { margin: 0; }
-kbd {
-  font: inherit;
-  font-size: 0.85em;
-  padding: 0.05rem 0.4rem;
-  border: 1px solid var(--dim);
-  border-bottom: 2px solid var(--line);
-  background: #ffffff08;
-}
-.rules { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.45rem; font-size: 0.925rem; color: var(--ink-soft); }
-.rules strong { color: var(--ink); }
 
 .playerbar { margin-bottom: 1rem; padding-bottom: 0.9rem; border-bottom: 1px dashed var(--dim); }
 .playerbar-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }

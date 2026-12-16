@@ -4,7 +4,7 @@
  * of W x H and scaled to fit.
  */
 import {
-  BALL_R, FIELD, GLUE_NEED, TARGET, TARGET_YS, WORD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, SHOOTER, WINDMILL, tilePieces, type Turbine,
+  BALL_R, COACH, FIELD, GLUE_NEED, TARGET, TARGET_YS, WORD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, SHOOTER, WINDMILL, tilePieces, type Turbine,
   type Block, type Bumper, type Game, type Glue, type Rope, type Shard, type Slime, type Vec,
 } from "./engine.ts";
 
@@ -125,7 +125,7 @@ function drawBlock(ctx: CanvasRenderingContext2D, b: Block) {
   if (b.kind === "crack") {
     // Split tiles: the block is cut into one piece per hit, and each hit knocks a piece out.
     const gone = new Set(b.order.slice(0, b.maxHp - b.hp));
-    const pieces = tilePieces(b.maxHp).filter((_, i) => !gone.has(i));
+    const pieces = tilePieces(b.maxHp, b.shape).filter((_, i) => !gone.has(i));
     const last = pieces.length === 1 && b.maxHp > 1;
     // The block's full footprint, as a faint dashed outline.
     ctx.save();
@@ -1122,8 +1122,61 @@ function drawLaunch(ctx: CanvasRenderingContext2D, g: Game, hover: string | null
   ctx.letterSpacing = "0px";
 
   const ky = y + size - PAD - 8;
-  label(ctx, "← → aim   ↑ ↓ speed   space go/free   m mode", x + PAD, ky - 18, C.mid, 9);
-  label(ctx, "z  /  paddles   or tap each half", x + PAD, ky, C.mid, 9);
+  label(ctx, "f slide  ← → aim  ↑ ↓ speed  space go  m mode", x + PAD, ky - 18, C.mid, 9);
+  label(ctx, "a  d (or l)  paddles   or tap each half", x + PAD, ky, C.mid, 9);
+}
+
+/** The onboarding: a card at the top of the field, and a pulsing frame around what it is about. */
+function drawCoach(ctx: CanvasRenderingContext2D, g: Game) {
+  if (g.coach === null) return;
+  const step = COACH[g.coach];
+  const fade = Math.min(1, g.coachT / 0.25) * (step.id === "done" ? Math.min(1, (5 - g.coachT) / 0.5) : 1);
+  if (fade <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  // What to look at.
+  const fx = (x: number) => FIELD_BOX.x + x * K;
+  const fy = (y: number) => FIELD_BOX.y + y * K;
+  let r: { x: number; y: number; w: number; h: number } | null = null;
+  if (step.id === "slide") {
+    r = g.mode === "drop"
+      ? { x: fx(0) + 8, y: fy(RAIL_Y) - 18, w: FIELD * K - 16, h: 36 }
+      : { x: UI.aimTrack.x - 10, y: UI.aimTrack.y - 34, w: UI.aimTrack.w + 20, h: 50 };
+  } else if (step.id === "speed") {
+    r = { x: UI.powerTrack.x - 10, y: UI.powerTrack.y - 34, w: UI.powerTrack.w + 20, h: 50 };
+  } else if (step.id === "drop") {
+    r = { x: UI.button.x - 6, y: UI.button.y - 6, w: UI.button.w + 12, h: UI.button.h + 12 };
+  } else if (step.id === "paddles") {
+    r = { x: fx(170), y: fy(470), w: 260 * K, h: 110 * K };
+  }
+  if (r) {
+    const pulse = 0.55 + 0.45 * Math.sin(g.time * 5);
+    ctx.save();
+    ctx.globalAlpha = fade * pulse;
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = -g.time * 20;
+    ctx.strokeStyle = C.yellow;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.restore();
+  }
+  // The card.
+  const w = 470;
+  const h = 70;
+  const x = FIELD_BOX.x + (FIELD_BOX.size - w) / 2;
+  const y = step.id === "slide" && g.mode === "drop" ? fy(RAIL_Y) + 34 : FIELD_BOX.y + 70;
+  ctx.fillStyle = "rgba(11,11,12,0.92)";
+  ctx.fillRect(x, y, w, h);
+  splitFrame(ctx, x, y, w, h, { line: C.mid, corner: C.yellow, inner: null, gap: 10 });
+  const n = COACH.length - 1;
+  label(ctx, step.id === "done" ? "READY" : `STEP ${g.coach + 1} OF ${n}`, x + 18, y + 22, C.yellow, 9);
+  label(ctx, "esc to skip", x + w - 18, y + 22, C.mid, 9, "right");
+  ctx.fillStyle = C.text;
+  ctx.font = `500 15px ${FONT}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(step.text, x + 18, y + 50);
+  ctx.restore();
 }
 
 export function draw(ctx: CanvasRenderingContext2D, g: Game, title: string, hover: string | null) {
@@ -1132,4 +1185,5 @@ export function draw(ctx: CanvasRenderingContext2D, g: Game, title: string, hove
   drawField(ctx, g);
   drawScore(ctx, g, title);
   drawLaunch(ctx, g, hover);
+  drawCoach(ctx, g);
 }

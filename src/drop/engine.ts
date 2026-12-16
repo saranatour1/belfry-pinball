@@ -41,6 +41,8 @@ export interface Block {
   seed: number;
   /** Crack blocks: the order their pieces break off in. */
   order: number[];
+  /** Crack blocks come as squares, circles or triangles. */
+  shape?: Shape;
 }
 
 /** A broken-off piece of a block, falling away. Only for show. */
@@ -64,6 +66,16 @@ export interface Slime {
 }
 
 const SLIME_DRAG = 3.2;
+
+/** The onboarding, one step at a time. Each step ends when the player does what it asks. */
+export const COACH = [
+  { id: "slide", text: "Hold F to slide the ball. Let go where you want it." },
+  { id: "speed", text: "Up and down arrows set the speed." },
+  { id: "drop", text: "Space drops it. M swaps to the corner shooter." },
+  { id: "paddles", text: "A flips the left paddle. D or L flips the right." },
+  { id: "done", text: "Glue grabs the ball: mash Space to break free." },
+] as const;
+export type CoachId = (typeof COACH)[number]["id"];
 
 /** A patch of glue: the ball sticks fast, and only mashing Space works it loose. */
 export interface Glue {
@@ -148,7 +160,63 @@ const RESERVED = ["9,1", "10,1", "11,1", "12,8", "13,8", "12,9", "13,9", "1,2", 
  * The pieces a crack block is cut into, one per hit, around its center.
  * 1: whole. 2: two triangles. 3: a half and two quarters. 4: four quarters.
  */
-export function tilePieces(maxHp: number, half = 16, gap = 1.5): Vec[][] {
+export type Shape = "square" | "circle" | "triangle";
+
+/** A crack block's outline around its center, for each shape. */
+export function shapeOutline(shape: Shape): Vec[] {
+  if (shape === "circle") {
+    return Array.from({ length: 20 }, (_, i) => {
+      const a = (i / 20) * Math.PI * 2;
+      return { x: Math.cos(a) * 17, y: Math.sin(a) * 17 };
+    });
+  }
+  if (shape === "triangle") {
+    // Pointing up, its middle on the cell's center.
+    return [{ x: 0, y: -19 }, { x: 19, y: 14 }, { x: -19, y: 14 }];
+  }
+  return [{ x: -16, y: -16 }, { x: 16, y: -16 }, { x: 16, y: 16 }, { x: -16, y: 16 }];
+}
+
+/** Pull a piece in toward its own middle, to open a gap between neighbors. */
+function shrink(pts: Vec[], by: number): Vec[] {
+  const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length;
+  const cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
+  return pts.map((p) => {
+    const d = Math.hypot(p.x - cx, p.y - cy) || 1;
+    return { x: p.x - ((p.x - cx) / d) * by, y: p.y - ((p.y - cy) / d) * by };
+  });
+}
+
+/**
+ * Split tiles: a crack block is cut into one piece per hit it takes, given around its center.
+ * Squares cut into triangles and rectangles, circles into pie slices, triangles into smaller
+ * triangles.
+ */
+export function tilePieces(maxHp: number, shape: Shape = "square"): Vec[][] {
+  if (shape === "circle") {
+    const out = shapeOutline("circle");
+    if (maxHp <= 1) return [out];
+    const per = out.length / maxHp;
+    return Array.from({ length: maxHp }, (_, k) => {
+      const arc: Vec[] = [];
+      for (let i = Math.round(k * per); i <= Math.round((k + 1) * per); i++) arc.push(out[i % out.length]);
+      return shrink([{ x: 0, y: 0 }, ...arc], 1.6);
+    });
+  }
+  if (shape === "triangle") {
+    const [a, b, c] = shapeOutline("triangle");
+    const mid = (p: Vec, q: Vec) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+    const o = { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 };
+    if (maxHp <= 1) return [[a, b, c]];
+    if (maxHp === 2) return [shrink([a, mid(b, c), c], 1.4), shrink([a, b, mid(b, c)], 1.4)];
+    if (maxHp === 3) return [shrink([a, b, o], 1.4), shrink([b, c, o], 1.4), shrink([c, a, o], 1.4)];
+    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+    return [shrink([a, ab, ca], 1.4), shrink([ab, b, bc], 1.4), shrink([ca, bc, c], 1.4), shrink([ab, bc, ca], 1.4)];
+  }
+  return squarePieces(maxHp);
+}
+
+function squarePieces(maxHp: number, half = 16, gap = 1.5): Vec[][] {
   const h = half;
   const g = gap;
   const rect = (x0: number, y0: number, x1: number, y1: number) => [
@@ -422,6 +490,15 @@ export class Game {
   /** Whether the ball is in slime right now. */
   slimed = false;
   glues: Glue[] = [];
+  /** Held F: the drop point (or the shot angle) slides back and forth. */
+  sliding = false;
+  private slideDir: -1 | 1 = 1;
+  /** The onboarding step on show, or null once it is done or skipped. */
+  coach: number | null = null;
+  /** Seconds the current onboarding step has been on show. */
+  coachT = 0;
+  /** Which paddles the player has tried during the paddle step. */
+  private tried = [false, false];
   /** Set while the ball is stuck in glue. */
   stuck: Stuck | null = null;
   /** Seconds before glue can grab the ball again, after it breaks free. */
@@ -466,6 +543,8 @@ export class Game {
   events: GameEvent[] = [];
   time = 0;
   private stillT = 0;
+  /** Where the ball was when stillT started counting. */
+  private anchor: Vec = { x: 0, y: 0 };
   /** Seconds the ball has ridden on top of the slider. */
   private rideT = 0;
   private drainT = 0;
@@ -541,7 +620,11 @@ export class Game {
         const seed = Math.floor(this.rand() * 1e9);
         if (ch >= "1" && ch <= "3") {
           const hp = Math.min(4, Number(ch) + extra);
-          this.blocks.push({ kind: "crack", pts: square(cx, cy, 16), cx, cy, size: 32, hp, maxHp: hp, flash: 0, cool: 0, alive: true, seed, order: this.shuffle(hp) });
+          // Half the crack blocks are squares; the rest are circles or triangles.
+          const roll = this.rand();
+          const shape: Shape = roll < 0.5 ? "square" : roll < 0.75 ? "circle" : "triangle";
+          const pts = shapeOutline(shape).map((p) => ({ x: cx + p.x, y: cy + p.y }));
+          this.blocks.push({ kind: "crack", shape, pts, cx, cy, size: 34, hp, maxHp: hp, flash: 0, cool: 0, alive: true, seed, order: this.shuffle(hp) });
         } else if (ch === "S") {
           this.blocks.push({ kind: "steel", pts: square(cx, cy, 15), cx, cy, size: 30, hp: 0, maxHp: 0, flash: 0, cool: 0, alive: true, seed, order: [] });
         } else if (ch === "K") {
@@ -724,11 +807,42 @@ export class Game {
   setAim(v: number) {
     if (this.phase !== "aim") return;
     this.aim = Math.max(0, Math.min(1, v));
+    if (!this.sliding) this.coached("slide");
   }
 
   setPower(v: number) {
     if (this.phase !== "aim") return;
     this.power = Math.max(0, Math.min(1, v));
+    this.coached("speed");
+  }
+
+  /** Hold or let go of the slide key. Letting go after a slide counts for the onboarding. */
+  slide(down: boolean) {
+    if (down === this.sliding) return;
+    this.sliding = down;
+    if (!down && this.phase === "aim") this.coached("slide");
+  }
+
+  /** The player did something: move the onboarding on if it was what the current step asked. */
+  coached(id: CoachId) {
+    if (this.coach === null || COACH[this.coach].id !== id) return;
+    // Let each step be read before it can be passed.
+    if (this.coachT < 0.6) return;
+    this.coach++;
+    this.coachT = 0;
+  }
+
+  skipCoach() {
+    this.coach = null;
+  }
+
+  /** Play the onboarding from the top, on a fresh game. */
+  startCoach() {
+    this.reset();
+    this.sliding = false;
+    this.tried = [false, false];
+    this.coach = 0;
+    this.coachT = 0;
   }
 
   /** Space, the drop button, or a tap: drop the ball, or start over once the game ends. */
@@ -745,6 +859,10 @@ export class Game {
       this.stuck = null;
       this.glueCool = 0;
       this.events.push({ type: "drop" });
+      // Dropping straight away still counts as having seen the slide and speed steps.
+      if (this.coach !== null && this.coach < 2) this.coach = 2;
+      this.coachT = 9;
+      this.coached("drop");
       if (this.mode === "shoot") this.events.push({ type: "fx", name: "shoot" });
       this.say(`Ball ${this.ballNo} ${this.mode === "shoot" ? "shot" : "dropped"}`);
     } else if (this.phase === "play" && this.stuck) {
@@ -792,6 +910,10 @@ export class Game {
 
   press(side: -1 | 1, down: boolean) {
     this.paddles[side < 0 ? 0 : 1].pressed = down;
+    if (down && this.coach !== null && COACH[this.coach].id === "paddles") {
+      this.tried[side < 0 ? 0 : 1] = true;
+      if (this.tried[0] && this.tried[1]) this.coached("paddles");
+    }
   }
 
   /** Advance by real elapsed seconds, in fixed steps. */
@@ -806,6 +928,16 @@ export class Game {
   private tick(dt: number) {
     this.time += dt;
     if (this.messageT > 0) this.messageT -= dt;
+    if (this.coach !== null) {
+      this.coachT += dt;
+      if (COACH[this.coach].id === "done" && this.coachT > 5) this.coach = null;
+    }
+    // F held: sweep the drop point (or the shot angle) and turn back at each end.
+    if (this.sliding && this.phase === "aim") {
+      this.aim += this.slideDir * 0.6 * dt;
+      if (this.aim >= 1) { this.aim = 1; this.slideDir = -1; }
+      if (this.aim <= 0) { this.aim = 0; this.slideDir = 1; }
+    }
     for (const b of this.blocks) {
       if (b.flash > 0) b.flash -= dt;
       if (b.cool > 0) b.cool -= dt;
@@ -884,14 +1016,21 @@ export class Game {
       const b = this.ball;
       b.trail.push({ x: b.x, y: b.y });
       if (b.trail.length > 10) b.trail.shift();
-      // Nudge a ball that has come to rest somewhere it can't leave.
-      const sp = Math.hypot(b.vx, b.vy);
-      if (sp < 18 && !this.stuck && !this.paddles.some((p) => p.pressed)) this.stillT += dt;
-      else this.stillT = 0;
-      if (this.stillT > 2) {
-        b.vx += (this.rand() < 0.5 ? -1 : 1) * 140;
-        b.vy -= 180;
+      // Nudge a ball that stays in one small spot: resting somewhere it can't leave, or bouncing
+      // straight up and down on the same point. Not while it is glued, in the vault, or cradled on a
+      // raised paddle on purpose.
+      const held = this.stuck || (this.vault && this.vault.hold > 0) || this.paddles.some((p) => p.pressed);
+      if (held || Math.hypot(b.x - this.anchor.x, b.y - this.anchor.y) > 30) {
+        this.anchor = { x: b.x, y: b.y };
         this.stillT = 0;
+      } else {
+        this.stillT += dt;
+      }
+      if (this.stillT > 2.5) {
+        b.vx += (this.rand() < 0.5 ? -1 : 1) * 220;
+        b.vy -= 200;
+        this.stillT = 0;
+        this.anchor = { x: b.x, y: b.y };
       }
       if (b.y > DRAIN_Y) {
         this.phase = "drain";
@@ -1076,6 +1215,8 @@ export class Game {
       if (blk.kind === "kick" && blk.cool <= 0) {
         b.vx += hit.nx * 260;
         b.vy += hit.ny * 260;
+        // A little sideways jitter, so a ball can't bounce on a diamond's tip forever.
+        b.vx += (this.rand() * 2 - 1) * 40;
         blk.flash = 0.18;
         blk.cool = 0.12;
         this.add(25);
@@ -1327,7 +1468,7 @@ export class Game {
 
   /** Knock the next piece off a crack block and send it falling. */
   private breakPiece(blk: Block) {
-    const pieces = tilePieces(blk.maxHp);
+    const pieces = tilePieces(blk.maxHp, blk.shape);
     const idx = blk.order[blk.maxHp - blk.hp - 1];
     const piece = pieces[idx];
     if (!piece) return;

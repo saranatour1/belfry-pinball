@@ -90,7 +90,6 @@ export default function App() {
     );
 
   const scoresRef = useRef<HTMLDialogElement>(null);
-  const helpRef = useRef<HTMLDialogElement>(null);
 
   return (
     <>
@@ -102,9 +101,6 @@ export default function App() {
             <button type="button" onClick={() => scoresRef.current?.showModal()}>
               High scores
             </button>
-            <button type="button" onClick={() => helpRef.current?.showModal()}>
-              How to play
-            </button>
           </>
         }
       />
@@ -112,10 +108,6 @@ export default function App() {
         <CloseButton target={scoresRef} />
         {(isAuthenticated || player) && <PlayerBar player={player ?? null} guestKey={guestKey} />}
         <Board guestKey={guestKey} />
-      </dialog>
-      <dialog ref={helpRef} className="dialog" aria-labelledby="howto-title">
-        <CloseButton target={helpRef} />
-        <HowTo />
       </dialog>
     </>
   );
@@ -126,91 +118,6 @@ function CloseButton({ target }: { target: RefObject<HTMLDialogElement | null> }
     <button type="button" className="dialog-close" onClick={() => target.current?.close()}>
       Close
     </button>
-  );
-}
-
-/** The top five, under the mission box. */
-function HowTo() {
-  return (
-    <section aria-labelledby="howto-title">
-      <h2 id="howto-title">How to play</h2>
-      <dl className="keys">
-        <dt>Drop or shoot</dt>
-        <dd>
-          <kbd>M</kbd> or the Drop / Shoot switch. Drop lets the ball fall from the top rail. Shoot fires it from the bottom-right corner.
-        </dd>
-        <dt>Drop point or angle</dt>
-        <dd>
-          <kbd>←</kbd> <kbd>→</kbd>, the drop point slider, or drag along the top of the field
-        </dd>
-        <dt>Speed</dt>
-        <dd>
-          <kbd>↑</kbd> <kbd>↓</kbd> or the speed slider. Hold <kbd>Shift</kbd> for bigger steps.
-        </dd>
-        <dt>Drop</dt>
-        <dd>
-          <kbd>Space</kbd>, <kbd>Enter</kbd> or the Drop button
-        </dd>
-        <dt>Paddles</dt>
-        <dd>
-          <kbd>Z</kbd> and <kbd>/</kbd>, the arrow keys once the ball is in play, or tap either half of the field
-        </dd>
-        <dt>Music and sound</dt>
-        <dd>
-          The Music and Sound buttons at the top turn each one on or off. Your choice is remembered.
-        </dd>
-      </dl>
-      <ol className="rules">
-        <li>
-          <strong>Three balls.</strong> Choose where each ball drops from the top rail and how fast. It falls through the blocks, and the two paddles at the bottom keep it in play until it slips between them.
-        </li>
-        <li>
-          <strong>Split tiles.</strong> Each block is cut into one piece per hit it takes. Every hit knocks a piece out, and the last piece is outlined in yellow. Every hit scores, and clearing a block scores more.
-        </li>
-        <li>
-          <strong>Waves.</strong> Crack every block to clear the wave for a bonus. The next wave has a new layout, and the blocks get tougher.
-        </li>
-        <li>
-          <strong>Kick diamonds.</strong> The yellow diamonds throw the ball back harder than it hit.
-        </li>
-        <li>
-          <strong>Gates.</strong> A ball that goes into gate A comes out of gate B on the other side, and the other way around.
-        </li>
-        <li>
-          <strong>Ramps.</strong> Each top corner has a curved ramp lane. Ride one end to end for a big bonus. A strong shot straight up from the corner shooter runs the right ramp.
-        </li>
-        <li>
-          <strong>Windmill and turbines.</strong> The windmill bar at the top and the turbines spin and knock the ball. Each turbine also blows a stream of wind that pushes the ball sideways. The big one on the right is always there, and two or three more turn up at random for each ball. Fans set into the left and right walls blow across the field too, at a new height for each ball.
-        </li>
-        <li>
-          <strong>Slime.</strong> The yellow blobs slow the ball down while it is inside them. One sits by gate B, and more turn up at random.
-        </li>
-        <li>
-          <strong>Glue.</strong> The pale, dripping patches grab the ball and hold it. Mash Space (or tap the field, or the Break free button) as fast as you can to tear it loose. The pull fades quickly between presses, so slow tapping never gets it out.
-        </li>
-        <li>
-          <strong>Wall targets.</strong> Knock down all three yellow targets on the left wall for an extra ball.
-        </li>
-        <li>
-          <strong>SPLIT letters.</strong> Pick up the letters S, P, L, I and T lying around the field. They light up in the title as you get them. All five scores a bonus and doubles your score for the rest of that ball.
-        </li>
-        <li>
-          <strong>Vault.</strong> A square hole that grabs the ball, holds it for a moment, then fires it back out for 750.
-        </li>
-        <li>
-          <strong>Magnets and spinners.</strong> Magnets bend the ball's path toward them. Spinners are flat plates that spin as the ball passes through, scoring every half turn.
-        </li>
-        <li>
-          <strong>Bumpers and ropes.</strong> Round bumpers kick the ball away. Ropes strung between two posts give under the ball and spring it back. They land in new random spots for every ball and every wave.
-        </li>
-        <li>
-          <strong>Twists.</strong> Every ball after the first gets a random twist, shown in the score panel: double score, a light or heavy ball, or a fast or still slider. The harder twists score more.
-        </li>
-        <li>
-          <strong>Steel and the slider.</strong> Steel blocks never break. The white bar above the paddles slides side to side and blocks the ball.
-        </li>
-      </ol>
-    </section>
   );
 }
 
