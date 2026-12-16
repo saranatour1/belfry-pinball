@@ -97,6 +97,19 @@ function turbine(x: number, y: number, len: number, dir: -1 | 1, reach: number):
   return { x, y, len, r: 3.5, omega: 5 * -dir, angle: 0, hit: 9, dir, wind: { x0, x1, y0: y - 18, y1: y + 18 }, force: 520 };
 }
 
+/** A magnet: pulls the ball toward its center, never hard enough to hold it against gravity. */
+export interface Magnet { x: number; y: number; r: number; pull: number }
+/** The vault: a square hole that grabs the ball, holds it, then fires it back out. */
+export interface Vault { x: number; y: number; hold: number; cool: number; flash: number }
+/** A spinner: a flat plate on a vertical axle. A ball passing through spins it. */
+export interface Spinner { x: number; y: number; half: number; angle: number; spin: number; turned: number }
+/** A letter of SPLIT lying on the field, to pick up. */
+export interface Letter { i: number; x: number; y: number }
+export const WORD = "SPLIT";
+/** Wall targets on the left: knock all three down for an extra ball. */
+export const TARGET_YS = [150, 182, 214];
+export const TARGET = { w: 7, h: 22 };
+
 /** Cells the fixed pieces sit on, kept clear of random extras. */
 const RESERVED = ["9,1", "10,1", "11,1", "12,8", "13,8", "12,9", "13,9", "1,2", "2,2", "1,1", "2,1", "12,2", "13,2", "12,1", "13,1"];
 
@@ -383,6 +396,22 @@ export class Game {
   shake = 0;
   /** Set when the player prefers reduced motion: no shake. */
   calm = false;
+  magnets: Magnet[] = [];
+  vault: Vault | null = null;
+  spinners: Spinner[] = [];
+  letters: Letter[] = [];
+  /** Which SPLIT letters are collected. All five doubles scoring for the rest of the ball. */
+  got = [false, false, false, false, false];
+  /** Score multiplier from a finished SPLIT, for this ball. */
+  splitMult = 1;
+  /** Which wall targets are standing. */
+  targets = [true, true, true];
+  targetFlash = [0, 0, 0];
+  /** Balls earned on top of the three, from the wall targets. */
+  extraBalls = 0;
+  get ballsTotal() {
+    return BALLS_PER_GAME + this.extraBalls;
+  }
   ropes: Rope[] = [];
   twist: Twist = TWISTS[0];
   /** Grid cells the wave's map leaves empty, as "col,row". */
@@ -502,6 +531,44 @@ export class Game {
       for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) free.delete(`${c + dc},${row + dr}`);
     };
     const shuffled = [...free].map((k) => k.split(",").map(Number) as [number, number]).sort(() => r() - 0.5);
+
+    // The vault, a magnet, spinners and letters go first, before slime and turbines claim the room.
+    const pick = (ok: (c: number, row: number) => boolean) => {
+      for (const [c, row] of shuffled) if (ok(c, row)) return [c, row] as const;
+      return null;
+    };
+
+    this.vault = null;
+    const v = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)) && row <= 8);
+    if (v) {
+      this.vault = { ...center(v[0], v[1]), hold: 0, cool: 0, flash: 0 };
+      take(v[0], v[1]);
+    }
+
+    this.magnets = [];
+    const mg = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)) && row >= 3 && row <= 8);
+    if (mg) {
+      this.magnets.push({ ...center(mg[0], mg[1]), r: 58, pull: 720 });
+      take(mg[0], mg[1]);
+    }
+
+    this.spinners = [];
+    for (let k = 0; k < 2; k++) {
+      const sp = pick((c, row) => cellFree(c, row) && cellFree(c, row - 1) && cellFree(c, row + 1) && clearOfBall(center(c, row)));
+      if (!sp) break;
+      this.spinners.push({ ...center(sp[0], sp[1]), half: 17, angle: 0, spin: 0, turned: 0 });
+      take(sp[0], sp[1]);
+    }
+
+    // The letters of SPLIT still to collect, each on its own free cell.
+    this.letters = [];
+    for (let i = 0; i < WORD.length; i++) {
+      if (this.got[i]) continue;
+      const lt = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)));
+      if (!lt) break;
+      this.letters.push({ i, ...center(lt[0], lt[1]) });
+      free.delete(`${lt[0]},${lt[1]}`);
+    }
 
     this.slimes = [...this.mapSlimes];
     // Keep random extras off the wave's own slime.
@@ -631,6 +698,10 @@ export class Game {
     this.ballNo = 1;
     this.wave = 1;
     this.cracked = 0;
+    this.extraBalls = 0;
+    this.got = [false, false, false, false, false];
+    this.splitMult = 1;
+    this.targets = [true, true, true];
     this.twist = TWISTS[0];
     this.build();
     this.roll();
@@ -676,6 +747,15 @@ export class Game {
       p.y -= 34 * dt;
     }
     for (const r of this.rings) r.life -= dt;
+    for (const sp of this.spinners) {
+      sp.angle += sp.spin * dt;
+      sp.spin *= Math.exp(-0.9 * dt);
+    }
+    if (this.vault) {
+      if (this.vault.cool > 0) this.vault.cool -= dt;
+      if (this.vault.flash > 0) this.vault.flash -= dt;
+    }
+    for (let i = 0; i < 3; i++) if (this.targetFlash[i] > 0) this.targetFlash[i] -= dt;
     if (this.pops.length) this.pops = this.pops.filter((p) => p.life > 0);
     if (this.rings.length) this.rings = this.rings.filter((r) => r.life > 0);
     for (const sh of this.shards) {
@@ -728,12 +808,12 @@ export class Game {
         this.phase = "drain";
         this.drainT = 1.1;
         this.events.push({ type: "drain" });
-        this.say(this.ballNo >= BALLS_PER_GAME ? "Last ball gone" : "Ball lost");
+        this.say(this.ballNo >= this.ballsTotal ? "Last ball gone" : "Ball lost");
       }
     } else if (this.phase === "drain") {
       this.drainT -= dt;
       if (this.drainT <= 0) {
-        if (this.ballNo >= BALLS_PER_GAME) {
+        if (this.ballNo >= this.ballsTotal) {
           this.phase = "over";
           this.best = Math.max(this.best, this.score);
           this.events.push({ type: "over" });
@@ -741,6 +821,7 @@ export class Game {
         } else {
           this.ballNo++;
           this.phase = "aim";
+          this.splitMult = 1;
           this.roll();
           this.rollTwist();
           this.say(`Ball ${this.ballNo}: ${this.twist.name.toLowerCase()}`);
@@ -829,6 +910,31 @@ export class Game {
 
   private moveBall(h: number) {
     const b = this.ball;
+    // Held in the vault: sit still, then fire back out, up and to one side.
+    const vt = this.vault;
+    if (vt && vt.hold > 0) {
+      vt.hold -= h;
+      b.x = vt.x;
+      b.y = vt.y;
+      b.vx = 0;
+      b.vy = 0;
+      if (vt.hold <= 0) {
+        const a = ((-150 + this.rand() * 120) * Math.PI) / 180;
+        b.vx = Math.cos(a) * 560;
+        b.vy = Math.sin(a) * 560;
+        vt.cool = 1.2;
+        vt.flash = 0.3;
+        this.add(750, vt);
+        this.say("Vault");
+      }
+      return;
+    }
+    if (vt && vt.cool <= 0 && Math.hypot(b.x - vt.x, b.y - vt.y) < 11) {
+      vt.hold = 0.9;
+      this.events.push({ type: "gate" });
+      return;
+    }
+    const px = b.x;
     b.vy += GRAVITY * this.twist.gravity * h;
     this.slimed = this.slimes.some((sl) => Math.hypot(b.x - sl.x, b.y - sl.y) < sl.r);
     if (this.slimed) {
@@ -881,6 +987,74 @@ export class Game {
         this.events.push({ type: "hit", kind: blk.kind, speed: impact });
       }
     }
+
+    for (const m of this.magnets) {
+      const dx = m.x - b.x;
+      const dy = m.y - b.y;
+      const d = Math.hypot(dx, dy);
+      if (d < m.r && d > 2) {
+        const a = m.pull * (1 - d / m.r);
+        b.vx += (dx / d) * a * h;
+        b.vy += (dy / d) * a * h;
+      }
+    }
+
+    // Spinners: a ball crossing the plate's axle line spins it, by how fast it went across.
+    for (const sp of this.spinners) {
+      if (Math.abs(b.y - sp.y) < sp.half && Math.sign(px - sp.x) !== Math.sign(b.x - sp.x)) {
+        sp.spin = Math.min(60, sp.spin + Math.abs(b.vx) * 0.06);
+        this.events.push({ type: "rope", speed: Math.abs(b.vx) });
+      }
+      // Score each half turn as it happens.
+      const halves = Math.floor(sp.angle / Math.PI);
+      if (halves > sp.turned) {
+        this.add(15 * (halves - sp.turned), sp);
+        sp.turned = halves;
+      }
+    }
+
+    for (let k = this.letters.length - 1; k >= 0; k--) {
+      const lt = this.letters[k];
+      if (Math.hypot(b.x - lt.x, b.y - lt.y) > BALL_R + 9) continue;
+      this.letters.splice(k, 1);
+      this.got[lt.i] = true;
+      this.add(200, lt);
+      if (this.got.every(Boolean)) {
+        this.got = [false, false, false, false, false];
+        this.splitMult = 2;
+        this.add(3000, lt);
+        this.say("SPLIT: double score this ball");
+        this.events.push({ type: "wave" });
+      } else {
+        this.say(`Letter ${WORD[lt.i]}`);
+      }
+    }
+
+    // Wall targets: thin solid blocks on the left wall while standing.
+    for (let i = 0; i < 3; i++) {
+      if (!this.targets[i]) continue;
+      const ty = TARGET_YS[i];
+      const hit = circlePolygon({ x: b.x, y: b.y }, BALL_R, [
+        { x: 0, y: ty - TARGET.h / 2 }, { x: TARGET.w, y: ty - TARGET.h / 2 },
+        { x: TARGET.w, y: ty + TARGET.h / 2 }, { x: 0, y: ty + TARGET.h / 2 },
+      ]);
+      if (!hit) continue;
+      this.bounce(hit.nx, hit.ny, hit.depth, 0.6);
+      this.targets[i] = false;
+      this.targetFlash[i] = 0.3;
+      this.add(250, { x: TARGET.w + 10, y: ty });
+      if (this.targets.every((t) => !t)) {
+        this.extraBalls++;
+        this.targets = [true, true, true];
+        this.add(1000, { x: 40, y: TARGET_YS[1] });
+        this.say("Extra ball");
+        this.events.push({ type: "wave" });
+      } else {
+        this.say("Target down");
+      }
+    }
+    c.x = b.x;
+    c.y = b.y;
 
     this.windy = false;
     for (const t of this.turbines) {
@@ -1056,7 +1230,7 @@ export class Game {
   }
 
   private add(points: number, at: Vec = this.ball) {
-    const got = Math.round(points * this.twist.mult);
+    const got = Math.round(points * this.twist.mult * this.splitMult);
     this.score += got;
     // Hits in quick succession at one spot add up into one number.
     const near = this.pops.find((p) => p.life > 0.75 && Math.hypot(p.x - at.x, p.y - at.y) < 26);

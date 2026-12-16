@@ -4,7 +4,7 @@
  * of W x H and scaled to fit.
  */
 import {
-  BALL_R, BALLS_PER_GAME, FIELD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, SHOOTER, WINDMILL, tilePieces, type Turbine,
+  BALL_R, FIELD, TARGET, TARGET_YS, WORD, GUIDE_L, GUIDE_R, RAIL_Y, RAMP, SHOOTER, WINDMILL, tilePieces, type Turbine,
   type Block, type Bumper, type Game, type Rope, type Shard, type Slime, type Vec,
 } from "./engine.ts";
 
@@ -479,6 +479,118 @@ function drawShooter(ctx: CanvasRenderingContext2D, g: Game) {
   ctx.fillRect(s.x - 3, s.y + 3, 6, 6);
 }
 
+/** Magnets, the vault, spinners, SPLIT letters and the wall targets. */
+function drawExtras(ctx: CanvasRenderingContext2D, g: Game) {
+  for (const m of g.magnets) {
+    // Rings that shrink toward the middle, over and over: the pull, made visible.
+    ctx.save();
+    ctx.setLineDash([3, 5]);
+    for (let k = 0; k < 3; k++) {
+      const ph = 1 - ((g.time * 0.5 + k / 3) % 1);
+      ctx.strokeStyle = `rgba(244,244,242,${0.08 + 0.32 * (1 - ph)})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 10 + ph * (m.r - 10), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // A square-cut horseshoe: two legs with yellow tips and a bar.
+    ctx.fillStyle = "#d9d9dc";
+    ctx.fillRect(m.x - 9, m.y - 2, 18, 6);
+    ctx.fillRect(m.x - 9, m.y - 10, 6, 8);
+    ctx.fillRect(m.x + 3, m.y - 10, 6, 8);
+    ctx.fillStyle = C.yellow;
+    ctx.fillRect(m.x - 9, m.y - 14, 6, 4);
+    ctx.fillRect(m.x + 3, m.y - 14, 6, 4);
+  }
+
+  const v = g.vault;
+  if (v) {
+    const lit = v.flash > 0 || v.hold > 0;
+    ctx.fillStyle = "#050506";
+    ctx.fillRect(v.x - 13, v.y - 13, 26, 26);
+    ctx.strokeStyle = lit ? C.text : C.mid;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(v.x - 9.5, v.y - 9.5, 19, 19);
+    // Split corners, yellow, a little outside the hole.
+    ctx.strokeStyle = C.yellow;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const cx = v.x + sx * 17;
+      const cy = v.y + sy * 17;
+      ctx.moveTo(cx - sx * 6, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy - sy * 6);
+    }
+    ctx.stroke();
+    if (v.hold > 0) {
+      // Countdown to the kick, as a shrinking arc.
+      ctx.strokeStyle = C.yellow;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, 14, -Math.PI / 2, -Math.PI / 2 + (v.hold / 0.9) * Math.PI * 2);
+      ctx.stroke();
+    }
+    label(ctx, "vault", v.x, v.y + 28, C.mid, 7, "center");
+  }
+
+  for (const sp of g.spinners) {
+    // Posts top and bottom, and the plate seen edge-on as it turns.
+    for (const py of [sp.y - sp.half - 3, sp.y + sp.half + 3]) {
+      ctx.fillStyle = C.bg;
+      ctx.fillRect(sp.x - 3.5, py - 3.5, 7, 7);
+      ctx.strokeStyle = C.text;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sp.x - 3.5, py - 3.5, 7, 7);
+    }
+    const wdt = Math.max(1.5, Math.abs(Math.cos(sp.angle)) * 9);
+    ctx.fillStyle = Math.sin(sp.angle) > 0 ? "#e6e6e8" : "#8d8d92";
+    ctx.fillRect(sp.x - wdt / 2, sp.y - sp.half, wdt, sp.half * 2);
+    ctx.fillStyle = C.yellow;
+    ctx.fillRect(sp.x - wdt / 2, sp.y - 1, wdt, 2);
+  }
+
+  for (const lt of g.letters) {
+    const bob = Math.sin(g.time * 3 + lt.i) * 1.5;
+    const y = lt.y + bob;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(lt.x - 9, y - 9, 18, 18);
+    ctx.save();
+    ctx.setLineDash([3, 2]);
+    ctx.strokeStyle = C.yellow;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(lt.x - 9.5, y - 9.5, 19, 19);
+    ctx.restore();
+    ctx.fillStyle = C.text;
+    ctx.font = `700 11px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(WORD[lt.i], lt.x, y + 0.5);
+  }
+
+  // Wall targets: yellow plates on the left wall while standing, dashed outlines once down.
+  TARGET_YS.forEach((ty, i) => {
+    const up = g.targets[i];
+    const top = ty - TARGET.h / 2;
+    if (up) {
+      ctx.fillStyle = g.targetFlash[i] > 0 ? C.text : C.yellow;
+      ctx.fillRect(0, top, TARGET.w, TARGET.h);
+      ctx.strokeStyle = C.bg;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, ty); ctx.lineTo(TARGET.w, ty);
+      ctx.stroke();
+    } else {
+      ctx.save();
+      ctx.setLineDash([2, 2]);
+      ctx.strokeStyle = g.targetFlash[i] > 0 ? C.text : C.dim;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0.5, top + 0.5, TARGET.w - 1, TARGET.h - 1);
+      ctx.restore();
+    }
+  });
+  label(ctx, "+ball", TARGET.w + 4, TARGET_YS[2] + 24, C.mid, 7);
+}
+
 function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   const f = FIELD_BOX;
   ctx.fillStyle = C.panel;
@@ -573,6 +685,7 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   drawRamp(ctx, g, 1);
   g.turbines.forEach((t, i) => drawTurbine(ctx, g, t, i === 0));
   drawShooter(ctx, g);
+  drawExtras(ctx, g);
   for (const b of g.blocks) if (b.alive && b.kind !== "wall") drawBlock(ctx, b);
   drawWindmill(ctx, g);
   for (const r of g.ropes) drawRope(ctx, r);
@@ -746,6 +859,20 @@ function drawScore(ctx: CanvasRenderingContext2D, g: Game, title: string) {
   ctx.fillStyle = C.yellow;
   ctx.fillRect(x + PAD, y + PAD + 2, 10, 10);
   label(ctx, title, x + PAD + 18, y + PAD + 12, C.text, 12);
+  // The SPLIT letters collected so far light up in the title itself.
+  if (title.toUpperCase().startsWith(WORD)) {
+    ctx.font = `600 12px ${FONT}`;
+    ctx.letterSpacing = "0.14em";
+    ctx.textAlign = "left";
+    for (let i = 0; i < WORD.length; i++) {
+      if (!g.got[i] && g.splitMult === 1) continue;
+      const lx = x + PAD + 18 + ctx.measureText(title.toUpperCase().slice(0, i)).width;
+      ctx.fillStyle = C.yellow;
+      ctx.fillText(WORD[i], lx, y + PAD + 12);
+    }
+    if (g.splitMult > 1) ctx.fillText(`×${g.splitMult}`, x + PAD + 18 + ctx.measureText(title.toUpperCase() + " ").width, y + PAD + 12);
+    ctx.letterSpacing = "0px";
+  }
   label(ctx, `best ${fmt.format(g.best)}`, x + size - PAD, y + PAD + 12, C.soft, 10, "right");
 
   label(ctx, "score", x + PAD, y + 82, C.soft, 10);
@@ -758,7 +885,7 @@ function drawScore(ctx: CanvasRenderingContext2D, g: Game, title: string) {
   const gap = 16;
   const s = (size - 2 * PAD - 2 * gap) / 3;
   const sy = y + 166;
-  stat(ctx, x + PAD, sy, s, "ball", `${g.ballNo}/${BALLS_PER_GAME}`, g.phase === "aim");
+  stat(ctx, x + PAD, sy, s, "ball", `${g.ballNo}/${g.ballsTotal}`, g.phase === "aim");
   stat(ctx, x + PAD + s + gap, sy, s, "wave", String(g.wave));
   stat(ctx, x + PAD + 2 * (s + gap), sy, s, "cracked", String(g.cracked));
 

@@ -4,6 +4,7 @@ An original ball-drop game on one 2D canvas. Set where the ball drops from the t
 
 - Blocks are split tiles: cut into one piece per hit, and each hit knocks a piece out. Clear them all to clear the wave.
 - A curved ramp in each top corner, a windmill bar near the top, and wind turbines that blow the ball sideways (one fixed on the right, two or three more at random per ball).
+- Three wall targets on the left give an extra ball. S-P-L-I-T letter pickups light the title and double scoring for the ball. A vault grabs and fires the ball, magnets bend its path, and spinners spin as it passes.
 - Hits throw score pop-ups and split-bracket rings, big hits shake the field (not with reduced motion), and a ball in slime gets a yellow coat.
 - Each ball can be dropped from the top rail or shot from the corner shooter at the bottom right, at the angle and speed you set.
 - Slime patches slow the ball down: one by gate B, and more at random.

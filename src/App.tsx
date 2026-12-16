@@ -182,6 +182,18 @@ function HowTo() {
           <strong>Slime.</strong> The yellow blobs slow the ball down while it is inside them. One sits by gate B, and more turn up at random.
         </li>
         <li>
+          <strong>Wall targets.</strong> Knock down all three yellow targets on the left wall for an extra ball.
+        </li>
+        <li>
+          <strong>SPLIT letters.</strong> Pick up the letters S, P, L, I and T lying around the field. They light up in the title as you get them. All five scores a bonus and doubles your score for the rest of that ball.
+        </li>
+        <li>
+          <strong>Vault.</strong> A square hole that grabs the ball, holds it for a moment, then fires it back out for 750.
+        </li>
+        <li>
+          <strong>Magnets and spinners.</strong> Magnets bend the ball's path toward them. Spinners are flat plates that spin as the ball passes through, scoring every half turn.
+        </li>
+        <li>
           <strong>Bumpers and ropes.</strong> Round bumpers kick the ball away. Ropes strung between two posts give under the ball and spring it back. They land in new random spots for every ball and every wave.
         </li>
         <li>
