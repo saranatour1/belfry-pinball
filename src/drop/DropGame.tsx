@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GAME_TITLE } from "../title";
 import { Game } from "./engine.ts";
 import { draw, FIELD_BOX, H, UI, W } from "./render.ts";
+import { GLUE_NEED } from "./engine.ts";
+import { Sound } from "./sound.ts";
 
 const LEFT_PADDLE = new Set(["KeyZ", "ShiftLeft", "KeyA"]);
 const RIGHT_PADDLE = new Set(["Slash", "ShiftRight", "KeyL"]);
@@ -27,6 +29,9 @@ export function DropGame({
   const endRef = useRef(onGameEnd);
   endRef.current = onGameEnd;
   const [over, setOver] = useState(false);
+  const soundRef = useRef<Sound>(null as unknown as Sound);
+  if (!soundRef.current) soundRef.current = new Sound();
+  const [audio, setAudio] = useState(soundRef.current.prefs);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -39,6 +44,13 @@ export function DropGame({
     let hover: string | null = null;
     let drag: Drag = null;
     const pointers = new Map<number, -1 | 1>();
+    const sound = soundRef.current;
+    // Browsers only allow sound after a key press or a tap, so start it on the first one.
+    const unlock = () => sound.unlock();
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    const onVisible = () => sound.setHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVisible);
 
     const resize = () => {
       const box = canvas.getBoundingClientRect();
@@ -150,7 +162,9 @@ export function DropGame({
     const frame = (now: number) => {
       game.update(Math.min(0.1, (now - last) / 1000));
       last = now;
+      sound.setLive(game.phase === "play");
       for (const ev of game.events) {
+        sound.play(ev, game.stuck ? Math.min(1, game.stuck.meter / GLUE_NEED) : 0);
         if (ev.type === "over") {
           endRef.current({ score: game.score, bells: game.cracked });
           setOver(true);
@@ -174,6 +188,11 @@ export function DropGame({
       canvas.removeEventListener("pointercancel", onUp);
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", keyUp);
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      document.removeEventListener("visibilitychange", onVisible);
+      sound.dispose();
+      soundRef.current = new Sound();
     };
   }, []);
 
@@ -182,7 +201,31 @@ export function DropGame({
       <nav className="drop-bar" aria-label="Game menu">
         <span className="drop-mark" aria-hidden="true" />
         <h1>{GAME_TITLE}</h1>
-        <div className="drop-menu">{menu}</div>
+        <div className="drop-menu">
+          <button
+            type="button"
+            aria-pressed={audio.music}
+            onClick={() => {
+              soundRef.current.unlock();
+              soundRef.current.setMusic(!audio.music);
+              setAudio(soundRef.current.prefs);
+            }}
+          >
+            Music {audio.music ? "on" : "off"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={audio.sound}
+            onClick={() => {
+              soundRef.current.unlock();
+              soundRef.current.setSound(!audio.sound);
+              setAudio(soundRef.current.prefs);
+            }}
+          >
+            Sound {audio.sound ? "on" : "off"}
+          </button>
+          {menu}
+        </div>
       </nav>
       <canvas
         ref={canvasRef}

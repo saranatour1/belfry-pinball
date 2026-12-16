@@ -155,6 +155,10 @@ function HowTo() {
         <dd>
           <kbd>Z</kbd> and <kbd>/</kbd>, the arrow keys once the ball is in play, or tap either half of the field
         </dd>
+        <dt>Music and sound</dt>
+        <dd>
+          The Music and Sound buttons at the top turn each one on or off. Your choice is remembered.
+        </dd>
       </dl>
       <ol className="rules">
         <li>

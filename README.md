@@ -29,6 +29,7 @@ The look: gray and black with white and yellow accents, split strokes on every f
 - Speed: `↑` `↓` or the slider (`Shift` for bigger steps)
 - Drop: `Space`, `Enter` or the Drop button
 - Paddles: `Z` and `/`, the arrow keys once the ball is in play, or tap either half of the field
+- Music and sound: the Music and Sound buttons in the top bar. Both are made live with the Web Audio API (an original loop and synthesized effects), with no audio files.
 
 ## Develop
 

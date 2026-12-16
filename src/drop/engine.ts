@@ -256,7 +256,9 @@ export type GameEvent =
   | { type: "paddle"; speed: number }
   | { type: "drain" }
   | { type: "wave" }
-  | { type: "over" };
+  | { type: "over" }
+  /** Smaller moments, for sound. */
+  | { type: "fx"; name: "glue" | "mash" | "free" | "ramp" | "vault" | "vaultOut" | "letter" | "split" | "target" | "extra" | "spin" | "shoot" };
 
 /**
  * Block maps, 15 cells of 40 across, starting at row 2 (y = 80).
@@ -743,6 +745,7 @@ export class Game {
       this.stuck = null;
       this.glueCool = 0;
       this.events.push({ type: "drop" });
+      if (this.mode === "shoot") this.events.push({ type: "fx", name: "shoot" });
       this.say(`Ball ${this.ballNo} ${this.mode === "shoot" ? "shot" : "dropped"}`);
     } else if (this.phase === "play" && this.stuck) {
       this.struggle();
@@ -757,6 +760,7 @@ export class Game {
     if (!st) return;
     st.meter += 1;
     st.kick = 0;
+    this.events.push({ type: "fx", name: "mash" });
     if (st.meter < GLUE_NEED) return;
     const b = this.ball;
     const a = ((-90 + (this.rand() * 2 - 1) * 40) * Math.PI) / 180;
@@ -766,7 +770,7 @@ export class Game {
     this.glueCool = 1;
     this.stillT = 0;
     this.add(400);
-    this.events.push({ type: "gate" });
+    this.events.push({ type: "fx", name: "free" });
     this.say("Broke free");
   }
 
@@ -973,7 +977,7 @@ export class Game {
     this.rampFrom[i] = null;
     this.rampLit[i] = 0;
     this.add(500);
-    this.events.push({ type: "gate" });
+    this.events.push({ type: "fx", name: "ramp" });
     this.say(i === 0 ? "Left ramp" : "Right ramp");
   }
 
@@ -1009,6 +1013,7 @@ export class Game {
         b.vy = Math.sin(a) * 560;
         vt.cool = 1.2;
         vt.flash = 0.3;
+        this.events.push({ type: "fx", name: "vaultOut" });
         this.add(750, vt);
         this.say("Vault");
       }
@@ -1016,7 +1021,7 @@ export class Game {
     }
     if (vt && vt.cool <= 0 && Math.hypot(b.x - vt.x, b.y - vt.y) < 11) {
       vt.hold = 0.9;
-      this.events.push({ type: "gate" });
+      this.events.push({ type: "fx", name: "vault" });
       return;
     }
     // Stuck in glue: sink slowly toward the middle of the patch and stay there.
@@ -1037,7 +1042,7 @@ export class Game {
         this.stuck = { glue: gl, x: b.x, y: b.y, meter: 0, kick: 9, time: 0 };
         b.vx = 0;
         b.vy = 0;
-        this.events.push({ type: "hit", kind: "steel", speed: 120 });
+        this.events.push({ type: "fx", name: "glue" });
         this.say("Glued. Mash Space");
         return;
       }
@@ -1111,7 +1116,7 @@ export class Game {
     for (const sp of this.spinners) {
       if (Math.abs(b.y - sp.y) < sp.half && Math.sign(px - sp.x) !== Math.sign(b.x - sp.x)) {
         sp.spin = Math.min(60, sp.spin + Math.abs(b.vx) * 0.06);
-        this.events.push({ type: "rope", speed: Math.abs(b.vx) });
+        this.events.push({ type: "fx", name: "spin" });
       }
       // Score each half turn as it happens.
       const halves = Math.floor(sp.angle / Math.PI);
@@ -1132,9 +1137,10 @@ export class Game {
         this.splitMult = 2;
         this.add(3000, lt);
         this.say("SPLIT: double score this ball");
-        this.events.push({ type: "wave" });
+        this.events.push({ type: "fx", name: "split" });
       } else {
         this.say(`Letter ${WORD[lt.i]}`);
+        this.events.push({ type: "fx", name: "letter" });
       }
     }
 
@@ -1156,9 +1162,10 @@ export class Game {
         this.targets = [true, true, true];
         this.add(1000, { x: 40, y: TARGET_YS[1] });
         this.say("Extra ball");
-        this.events.push({ type: "wave" });
+        this.events.push({ type: "fx", name: "extra" });
       } else {
         this.say("Target down");
+        this.events.push({ type: "fx", name: "target" });
       }
     }
     c.x = b.x;
