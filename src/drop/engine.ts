@@ -493,6 +493,16 @@ export class Game {
       if (!cells.every(([cc, rr]) => cellFree(cc, rr))) continue;
       const a = center(c, row);
       const b = center(c + span, row + tip);
+      // Walk the rope itself, with a ball's width of room either side, so it never runs tight past a block.
+      let roomy = true;
+      for (let k = 0; k <= 1 && roomy; k += 0.05) {
+        const px = a.x + (b.x - a.x) * k;
+        const py = a.y + (b.y - a.y) * k;
+        for (const [ox, oy] of [[0, 0], [0, 18], [0, -18], [18, 0], [-18, 0]]) {
+          if (!cellFree(Math.floor((px + ox) / CELL), Math.floor((py + oy) / CELL))) roomy = false;
+        }
+      }
+      if (!roomy) continue;
       if (!clearOfBall(a) || !clearOfBall(b) || !clearOfBall({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) continue;
       this.ropes.push({ a, b, t: 0.5, nx: 0, ny: 1, bend: 0, since: 9 });
       for (const [cc, rr] of cells) take(cc, rr);
