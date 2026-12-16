@@ -154,7 +154,7 @@ export const TARGET_YS = [150, 182, 214];
 export const TARGET = { w: 7, h: 22 };
 
 /** Cells the fixed pieces sit on, kept clear of random extras. */
-const RESERVED = ["9,1", "10,1", "11,1", "12,8", "13,8", "12,9", "13,9", "1,2", "2,2", "1,1", "2,1", "12,2", "13,2", "12,1", "13,1"];
+const RESERVED = ["9,1", "10,1", "11,1", "12,8", "13,8", "12,9", "13,9", "11,10", "12,10", "13,10", "1,2", "2,2", "1,1", "2,1", "12,2", "13,2", "12,1", "13,1"];
 
 /**
  * The pieces a crack block is cut into, one per hit, around its center.
@@ -269,16 +269,13 @@ export interface Twist {
   /** Score multiplier. */
   mult: number;
   gravity: number;
-  slider: number;
 }
 
 export const TWISTS: Twist[] = [
-  { name: "No twist", mult: 1, gravity: 1, slider: 1 },
-  { name: "Double score", mult: 2, gravity: 1, slider: 1 },
-  { name: "Light ball", mult: 1, gravity: 0.68, slider: 1 },
-  { name: "Heavy ball", mult: 1.5, gravity: 1.3, slider: 1 },
-  { name: "Fast slider", mult: 1.5, gravity: 1, slider: 2.4 },
-  { name: "Still slider", mult: 1, gravity: 1, slider: 0 },
+  { name: "No twist", mult: 1, gravity: 1 },
+  { name: "Double score", mult: 2, gravity: 1 },
+  { name: "Light ball", mult: 1, gravity: 0.68 },
+  { name: "Heavy ball", mult: 1.5, gravity: 1.3 },
 ];
 
 export interface Paddle {
@@ -294,15 +291,6 @@ export interface Paddle {
   pressed: boolean;
 }
 
-export interface Slider {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  min: number;
-  max: number;
-  vx: number;
-}
 
 export interface Ball {
   x: number;
@@ -336,28 +324,28 @@ const WAVES: string[][] = [
   [
     "...............",
     "..2..1...1..2..",
-    ".K.....3.....K.",
+    "....K..3..K....",
     "...1..2.2..1...",
     "A.....S.S....LB",
     "..2.........2..",
-    "......K.K......",
+    ".K.........K...",
   ],
   [
     "..1.1.1.1.1.1..",
-    "...............",
-    ".2.K..2.2..K.2.",
+    ".K...........K.",
+    ".2....2.2....2.",
     "...............",
     "AL.S..3.3..S..B",
     "...............",
-    "..2..K...K.2...",
+    "..2.K.....K.2..",
   ],
   [
     ".3...2...2...3.",
-    "...K.......K...",
-    ".2...S.3.S...2.",
+    "...............",
+    ".2.K.S.3.S.K.2.",
     ".......L.......",
-    "A.2...K.K...2.B",
-    "......2.2......",
+    "A.2.........2.B",
+    "..K...2.2...K..",
     "...S.......S...",
   ],
 ];
@@ -532,7 +520,6 @@ export class Game {
   /** Grid cells the wave's map leaves empty, as "col,row". */
   private freeCells = new Set<string>();
   paddles: [Paddle, Paddle];
-  slider: Slider = { x: 260, y: 388, w: 80, h: 10, min: 90, max: 430, vx: 90 };
   score = 0;
   best = 0;
   ballNo = 1;
@@ -545,8 +532,6 @@ export class Game {
   private stillT = 0;
   /** Where the ball was when stillT started counting. */
   private anchor: Vec = { x: 0, y: 0 };
-  /** Seconds the ball has ridden on top of the slider. */
-  private rideT = 0;
   private drainT = 0;
   private gateCool = 0;
   private acc = 0;
@@ -611,6 +596,8 @@ export class Game {
     this.mapSlimes = [];
     this.shards = [];
     this.freeCells.clear();
+    // The two rows under the map are open for this ball's extras too.
+    for (const row of [9, 10]) for (let c = 1; c < 14; c++) if (!RESERVED.includes(`${c},${row}`)) this.freeCells.add(`${c},${row}`);
     map.forEach((row, r) => {
       for (let c = 0; c < row.length; c++) {
         const ch = row[c];
@@ -654,20 +641,25 @@ export class Game {
     const shuffled = [...free].map((k) => k.split(",").map(Number) as [number, number]).sort(() => r() - 0.5);
 
     // The vault, a magnet, spinners and letters go first, before slime and turbines claim the room.
-    const pick = (ok: (c: number, row: number) => boolean) => {
-      for (const [c, row] of shuffled) if (ok(c, row)) return [c, row] as const;
+    // Everything placed so far, so new extras keep their distance and spread over the field.
+    const placed: Vec[] = [];
+    const apart = (p: Vec, d = 85) => placed.every((q) => Math.hypot(q.x - p.x, q.y - p.y) >= d);
+    const pick = (ok: (c: number, row: number) => boolean, d = 85) => {
+      for (const [c, row] of shuffled) if (ok(c, row) && apart(center(c, row), d)) { placed.push(center(c, row)); return [c, row] as const; }
+      // Nothing far enough away: settle for any cell that fits.
+      for (const [c, row] of shuffled) if (ok(c, row)) { placed.push(center(c, row)); return [c, row] as const; }
       return null;
     };
 
     this.vault = null;
-    const v = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)) && row <= 8);
+    const v = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)) && row <= 10);
     if (v) {
       this.vault = { ...center(v[0], v[1]), hold: 0, cool: 0, flash: 0 };
       take(v[0], v[1]);
     }
 
     this.magnets = [];
-    const mg = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)) && row >= 3 && row <= 8);
+    const mg = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)) && row >= 3 && row <= 10);
     if (mg) {
       this.magnets.push({ ...center(mg[0], mg[1]), r: 58, pull: 720 });
       take(mg[0], mg[1]);
@@ -685,7 +677,7 @@ export class Game {
     this.letters = [];
     for (let i = 0; i < WORD.length; i++) {
       if (this.got[i]) continue;
-      const lt = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)));
+      const lt = pick((c, row) => cellFree(c, row) && clearOfBall(center(c, row)), 70);
       if (!lt) break;
       this.letters.push({ i, ...center(lt[0], lt[1]) });
       free.delete(`${lt[0]},${lt[1]}`);
@@ -714,7 +706,10 @@ export class Game {
       }
       if (!roomy) continue;
       if (!clearOfBall(a) || !clearOfBall(b) || !clearOfBall({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) continue;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (!apart(mid, 70)) continue;
       this.ropes.push({ a, b, t: 0.5, nx: 0, ny: 1, bend: 0, since: 9 });
+      placed.push(a, b, mid);
       for (const [cc, rr] of cells) take(cc, rr);
     }
 
@@ -731,11 +726,13 @@ export class Game {
       if (this.turbines.length >= wantT) break;
       // It needs its own cell and one clear neighbor on each side, across or up and down, so the blades have room to turn.
       const open = cellFree(c, row) && ((cellFree(c - 1, row) && cellFree(c + 1, row)) || (cellFree(c, row - 1) && cellFree(c, row + 1)));
-      if (!open || row > 8) continue;
+      if (!open || row > 10) continue;
       const p = center(c, row);
+      if (!apart(p)) continue;
       if (!clearOfBall(p) || this.turbines.some((t) => !t.wall && Math.abs(t.y - p.y) < 36)) continue;
       const dir = p.x < FIELD / 2 ? 1 : -1;
       this.turbines.push(turbine(p.x, p.y, 17, dir, 150));
+      placed.push(p);
       for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) take(c + dc, row + dr);
     }
 
@@ -746,8 +743,9 @@ export class Game {
       for (const [c, row] of shuffled) {
         if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
         const p = center(c, row);
-        if (!clearOfBall(p)) continue;
+        if (!clearOfBall(p) || !apart(p)) continue;
         this.slimes.push({ ...p, r: 30, seed: Math.floor(r() * 1e9) });
+        placed.push(p);
         take(c, row);
         break;
       }
@@ -758,10 +756,11 @@ export class Game {
     const wantG = 1 + (r() < 0.5 ? 1 : 0);
     for (const [c, row] of shuffled) {
       if (this.glues.length >= wantG) break;
-      if (!cellFree(c, row) || row < 3 || row > 8) continue;
+      if (!cellFree(c, row) || row < 3 || row > 10) continue;
       const p = center(c, row);
-      if (!clearOfBall(p) || this.glues.some((gl) => Math.hypot(gl.x - p.x, gl.y - p.y) < 120)) continue;
+      if (!clearOfBall(p) || !apart(p)) continue;
       this.glues.push({ ...p, r: 20, seed: Math.floor(r() * 1e9) });
+      placed.push(p);
       take(c, row);
     }
 
@@ -769,11 +768,12 @@ export class Game {
     const wantB = 2 + Math.floor(r() * 2);
     for (const [c, row] of shuffled) {
       if (this.bumpers.length >= wantB) break;
-      // A bumper needs its four neighbors empty, so the ball can't wedge beside it.
-      if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
+      // A bumper needs room on two opposite sides, so the ball can't wedge beside it.
+      if (!cellFree(c, row) || !((cellFree(c - 1, row) && cellFree(c + 1, row)) || (cellFree(c, row - 1) && cellFree(c, row + 1)))) continue;
       const p = center(c, row);
-      if (!clearOfBall(p)) continue;
+      if (!clearOfBall(p) || !apart(p, 70)) continue;
       this.bumpers.push({ ...p, r: 15, flash: 0, cool: 0 });
+      placed.push(p);
       take(c, row);
     }
 
@@ -992,12 +992,6 @@ export class Game {
       st.kick += dt;
       st.meter = Math.max(0, st.meter - GLUE_DECAY * dt);
     }
-
-    // The slider sweeps back and forth across the lower field.
-    const s = this.slider;
-    s.x += s.vx * this.twist.slider * dt;
-    if (s.x < s.min) { s.x = s.min; s.vx = Math.abs(s.vx); }
-    if (s.x > s.max) { s.x = s.max; s.vx = -Math.abs(s.vx); }
 
     const h = dt / SUBSTEPS;
     for (let i = 0; i < SUBSTEPS; i++) {
@@ -1403,29 +1397,6 @@ export class Game {
         this.add(20);
         this.events.push({ type: "rope", speed: impact });
       }
-    }
-
-    // The slider: a moving blocker, so its own speed carries into the bounce.
-    const s = this.slider;
-    const sh = circlePolygon(c, BALL_R, [
-      { x: s.x, y: s.y },
-      { x: s.x + s.w, y: s.y },
-      { x: s.x + s.w, y: s.y + s.h },
-      { x: s.x, y: s.y + s.h },
-    ]);
-    if (sh) {
-      this.bounce(sh.nx, sh.ny, sh.depth, 0.55, { x: s.vx * this.twist.slider, y: 0 });
-      c.x = b.x;
-      c.y = b.y;
-      // A ball riding on top would go round forever: after a moment, tip it off the nearer end.
-      if (sh.ny < -0.7) this.rideT += h;
-      if (this.rideT > 0.8) {
-        b.vx = (b.x < s.x + s.w / 2 ? -1 : 1) * 220;
-        b.vy = -120;
-        this.rideT = 0;
-      }
-    } else if (b.y < s.y - 30 || b.y > s.y + 30) {
-      this.rideT = 0;
     }
 
     for (const p of this.paddles) {

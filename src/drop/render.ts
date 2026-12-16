@@ -825,22 +825,6 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   for (const r of g.ropes) drawRope(ctx, r);
   for (const b of g.bumpers) drawBumper(ctx, b);
 
-  // Slider.
-  const s = g.slider;
-  ctx.fillStyle = "#d9d9dc";
-  ctx.fillRect(s.x, s.y, s.w, s.h);
-  ctx.strokeStyle = C.mid;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(s.x + 3.5, s.y + 3.5 + s.h, s.w - 1, 2);
-  ctx.save();
-  ctx.setLineDash([2, 4]);
-  ctx.strokeStyle = C.dim;
-  ctx.beginPath();
-  ctx.moveTo(s.min, s.y + s.h / 2); ctx.lineTo(s.x, s.y + s.h / 2);
-  ctx.moveTo(s.x + s.w, s.y + s.h / 2); ctx.lineTo(s.max + s.w, s.y + s.h / 2);
-  ctx.stroke();
-  ctx.restore();
-
   // Paddles: a white capsule with an offset ghost stroke and a yellow pivot.
   for (const p of g.paddles) {
     const tip = { x: p.px + Math.cos(p.angle) * p.len, y: p.py + Math.sin(p.angle) * p.len };
@@ -1033,7 +1017,7 @@ function drawScore(ctx: CanvasRenderingContext2D, g: Game, title: string) {
   // This ball's twist.
   const ty = y + 276;
   label(ctx, "twist", x + PAD, ty, C.soft, 10);
-  ctx.fillStyle = g.twist.mult === 1 && g.twist.gravity === 1 && g.twist.slider === 1 ? C.soft : C.yellow;
+  ctx.fillStyle = g.twist.mult === 1 && g.twist.gravity === 1 ? C.soft : C.yellow;
   ctx.font = `600 14px ${FONT}`;
   ctx.textAlign = "left";
   ctx.fillText(g.twist.name + (g.twist.mult !== 1 ? `  ×${g.twist.mult}` : ""), x + PAD + 58, ty + 1);

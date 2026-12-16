@@ -9,9 +9,9 @@ An original ball-drop game on one 2D canvas. Set where the ball drops from the t
 - Each ball can be dropped from the top rail or shot from the corner shooter at the bottom right, at the angle and speed you set.
 - Slime patches slow the ball down: one by gate B, and more at random.
 - Glue patches grab the ball and hold it until you mash Space fast enough to break free. The struggle fades between presses, so it takes real speed.
-- Kick diamonds throw the ball back harder, steel blocks never break, and a slider bar sweeps above the paddles.
+- Kick diamonds throw the ball back harder and steel blocks never break. Breakable tiles come as squares, circles and triangles.
 - Gates A and B pass the ball from one side of the field to the other.
-- Round bumpers and springy ropes are scattered over empty spots at random for every ball and every wave, and each ball after the first rolls a twist (double score, light or heavy ball, fast or still slider).
+- Round bumpers, springy ropes and the other extras are spread over empty spots across the whole field at random for every ball and every wave, and each ball after the first rolls a twist (double score, light or heavy ball).
 
 The look: gray and black with white and yellow accents, split strokes on every frame, and a square score panel and square launch panel beside the square field. The name lives in `src/title.ts`.
 
