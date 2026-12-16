@@ -4,7 +4,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useSignInWithUsernamePasskey } from "@convex-dev/auth/methods/username-passkey/react";
 import { isRateLimitError } from "@convex-dev/rate-limiter";
 import { api } from "../convex/_generated/api";
-import { GameView } from "./game/Game";
+import { DropGame } from "./drop/DropGame";
 
 const GUEST_KEY = "belfry-guest"; // kept so earlier guests keep their scores
 const fmt = new Intl.NumberFormat();
@@ -90,11 +90,10 @@ export default function App() {
     );
 
   const scoresRef = useRef<HTMLDialogElement>(null);
-  const helpRef = useRef<HTMLDialogElement>(null);
 
   return (
     <>
-      <GameView
+      <DropGame
         onGameEnd={onGameEnd}
         afterGame={afterGame}
         menu={
@@ -102,21 +101,13 @@ export default function App() {
             <button type="button" onClick={() => scoresRef.current?.showModal()}>
               High scores
             </button>
-            <button type="button" onClick={() => helpRef.current?.showModal()}>
-              How to play
-            </button>
           </>
         }
-        board={<MiniBoard guestKey={guestKey} onOpen={() => scoresRef.current?.showModal()} />}
       />
       <dialog ref={scoresRef} className="dialog" aria-labelledby="board-title">
         <CloseButton target={scoresRef} />
         {(isAuthenticated || player) && <PlayerBar player={player ?? null} guestKey={guestKey} />}
         <Board guestKey={guestKey} />
-      </dialog>
-      <dialog ref={helpRef} className="dialog" aria-labelledby="howto-title">
-        <CloseButton target={helpRef} />
-        <HowTo />
       </dialog>
     </>
   );
@@ -127,100 +118,6 @@ function CloseButton({ target }: { target: RefObject<HTMLDialogElement | null> }
     <button type="button" className="dialog-close" onClick={() => target.current?.close()}>
       Close
     </button>
-  );
-}
-
-/** The top five, under the mission box. */
-function MiniBoard({ guestKey, onOpen }: { guestKey: string | undefined; onOpen: () => void }) {
-  const top = useQuery(api.scores.top);
-  const stats = useQuery(api.scores.stats, { guestKey });
-  const mine = stats?.mine ?? null;
-  return (
-    <>
-      <div className="mini-head">
-        <strong>High scores</strong>
-        <button type="button" onClick={onOpen}>
-          See all
-        </button>
-      </div>
-      {top === undefined ? (
-        <p className="mini-note">Loading...</p>
-      ) : top.rows.length === 0 ? (
-        <p className="mini-note">No scores yet. Be the first.</p>
-      ) : (
-        <ol className="mini-list">
-          {top.rows.slice(0, 5).map((row) => (
-            <li key={row.userId} className={row.userId === mine?.userId ? "me" : undefined}>
-              <span>{row.rank}</span>
-              <span>{row.username}</span>
-              <span>{fmt.format(row.score)}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-      {mine && <p className="mini-note">Your best: {fmt.format(mine.best)} (#{mine.rank})</p>}
-    </>
-  );
-}
-
-function HowTo() {
-  return (
-    <section aria-labelledby="howto-title">
-      <h2 id="howto-title">How to play</h2>
-      <dl className="keys">
-        <dt>Flippers</dt>
-        <dd>
-          <kbd>Z</kbd> and <kbd>/</kbd>, the left and right arrow keys, or tap either side of the table
-        </dd>
-        <dt>Launch</dt>
-        <dd>
-          Hold <kbd>Space</kbd> or <kbd>↓</kbd> and let go. The longer you hold, the harder the launch. On a phone, hold the right side of the table.
-        </dd>
-        <dt>Nudge</dt>
-        <dd>
-          <kbd>X</kbd> left, <kbd>↑</kbd> up, <kbd>.</kbd> right, or the Nudge button. Three quick nudges tilt the table and lose the ball.
-        </dd>
-        <dt>Pause and new game</dt>
-        <dd>
-          <kbd>P</kbd> or <kbd>Esc</kbd> pauses. <kbd>F2</kbd> starts a new game.
-        </dd>
-      </dl>
-      <ol className="rules">
-        <li>
-          <strong>Missions.</strong> Hit one of the three pink mission targets in the middle to choose a mission, then shoot the ramp or the dock to accept it. Finish it before the clock runs out.
-        </li>
-        <li>
-          <strong>Ranks.</strong> Each finished mission lights part of the ring in the middle of the table. A full ring is a promotion, from Stargazer up to Legend. Missions get harder every three ranks.
-        </li>
-        <li>
-          <strong>Ramp.</strong> The blue ramp on the left, shot from the right flipper. The ball rides the wire across the table and comes back to the right flipper. Shoot it again quickly for combos.
-        </li>
-        <li>
-          <strong>Orbit.</strong> The purple lane up the left wall. It spins the spinner and carries the ball over the top into the STAR lanes.
-        </li>
-        <li>
-          <strong>Dock.</strong> The orange lane on the right, shot from the left flipper. It collects whatever is lit there: an extra ball or multiball.
-        </li>
-        <li>
-          <strong>STAR lanes.</strong> Light all four top lanes to raise the end-of-ball bonus multiplier and upgrade the bumpers. The flippers move the lit lanes sideways.
-        </li>
-        <li>
-          <strong>Nebula pocket.</strong> A firm launch carries the ball over the top into the pocket in the upper left. It rattles between two bumpers there and rolls out into the orbit lane. A soft launch drops into the STAR lanes instead.
-        </li>
-        <li>
-          <strong>Skill shot.</strong> When a ball is launched, one top lane flashes. Judge the plunger so the ball drops through it for 20,000.
-        </li>
-        <li>
-          <strong>Kickbacks.</strong> While the yellow arrow in an outlane is lit, a ball that falls down that side is fired back into play. Hit all three targets on that side to relight it.
-        </li>
-        <li>
-          <strong>Multiball.</strong> Knock down all three mission targets to light multiball at the dock. During multiball every ramp is a jackpot.
-        </li>
-        <li>
-          <strong>Ball save.</strong> For the first seconds of each ball, a drained ball is given back.
-        </li>
-      </ol>
-    </section>
   );
 }
 
@@ -369,7 +266,7 @@ function Board({ guestKey }: { guestKey: string | undefined }) {
             <tr>
               <th scope="col">#</th>
               <th scope="col">Player</th>
-              <th scope="col">Bumpers</th>
+              <th scope="col">Cracked</th>
               <th scope="col">Score</th>
             </tr>
           </thead>
