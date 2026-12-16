@@ -5,6 +5,7 @@ An original ball-drop game on one 2D canvas. Set where the ball drops from the t
 - Crack blocks take one to three hits (yellow pips show what's left). Crack them all to clear the wave.
 - Kick diamonds throw the ball back harder, steel blocks never break, and a slider bar sweeps above the paddles.
 - Gates A and B pass the ball from one side of the field to the other.
+- Round bumpers and springy ropes are scattered over empty spots at random for every ball and every wave, and each ball after the first rolls a twist (double score, light or heavy ball, fast or still slider).
 
 The look: gray and black with white and yellow accents, split strokes on every frame, and a square score panel and square launch panel beside the square field. The name lives in `src/title.ts`.
 

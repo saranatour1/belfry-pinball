@@ -49,6 +49,47 @@ export interface Gate {
   flash: number;
 }
 
+/** A round bumper: kicks the ball away from its center. */
+export interface Bumper {
+  x: number;
+  y: number;
+  r: number;
+  flash: number;
+  cool: number;
+}
+
+/** A rope strung between two posts. It gives under the ball and springs it back. */
+export interface Rope {
+  a: Vec;
+  b: Vec;
+  /** Where along the rope it was last hit, 0 to 1. */
+  t: number;
+  /** Which way it bends, and how far right now. */
+  nx: number;
+  ny: number;
+  bend: number;
+  /** Seconds since the last hit, for the wobble. */
+  since: number;
+}
+
+/** A rule change rolled for each ball. */
+export interface Twist {
+  name: string;
+  /** Score multiplier. */
+  mult: number;
+  gravity: number;
+  slider: number;
+}
+
+export const TWISTS: Twist[] = [
+  { name: "No twist", mult: 1, gravity: 1, slider: 1 },
+  { name: "Double score", mult: 2, gravity: 1, slider: 1 },
+  { name: "Light ball", mult: 1, gravity: 0.68, slider: 1 },
+  { name: "Heavy ball", mult: 1.5, gravity: 1.3, slider: 1 },
+  { name: "Fast slider", mult: 1.5, gravity: 1, slider: 2.4 },
+  { name: "Still slider", mult: 1, gravity: 1, slider: 0 },
+];
+
 export interface Paddle {
   side: -1 | 1;
   px: number;
@@ -87,6 +128,8 @@ export type GameEvent =
   | { type: "hit"; kind: BlockKind; speed: number }
   | { type: "crack" }
   | { type: "gate" }
+  | { type: "bumper" }
+  | { type: "rope"; speed: number }
   | { type: "paddle"; speed: number }
   | { type: "drain" }
   | { type: "wave" }
@@ -233,6 +276,11 @@ export class Game {
   ball: Ball = { x: 0, y: 0, vx: 0, vy: 0, trail: [] };
   blocks: Block[] = [];
   gates: Gate[] = [];
+  bumpers: Bumper[] = [];
+  ropes: Rope[] = [];
+  twist: Twist = TWISTS[0];
+  /** Grid cells the wave's map leaves empty, as "col,row". */
+  private freeCells = new Set<string>();
   paddles: [Paddle, Paddle];
   slider: Slider = { x: 260, y: 388, w: 80, h: 10, min: 90, max: 430, vx: 90 };
   score = 0;
@@ -245,6 +293,8 @@ export class Game {
   events: GameEvent[] = [];
   time = 0;
   private stillT = 0;
+  /** Seconds the ball has ridden on top of the slider. */
+  private rideT = 0;
   private drainT = 0;
   private gateCool = 0;
   private acc = 0;
@@ -254,6 +304,7 @@ export class Game {
     this.rand = rng(seed);
     this.paddles = [this.paddle(-1), this.paddle(1)];
     this.build();
+    this.roll();
   }
 
   private paddle(side: -1 | 1): Paddle {
@@ -291,9 +342,11 @@ export class Game {
     const extra = Math.floor((this.wave - 1) / WAVES.length);
     this.blocks = frame();
     this.gates = [];
+    this.freeCells.clear();
     map.forEach((row, r) => {
       for (let c = 0; c < row.length; c++) {
         const ch = row[c];
+        if (ch === "." && c > 0 && c < row.length - 1) this.freeCells.add(`${c},${r + 2}`);
         const cx = c * CELL + CELL / 2;
         const cy = (r + 2) * CELL + CELL / 2;
         const seed = Math.floor(this.rand() * 1e9);
@@ -309,6 +362,58 @@ export class Game {
         }
       }
     });
+  }
+
+  /**
+   * Scatter this round's extras over empty cells: two or three round bumpers and one or two
+   * ropes, never on a block, a gate, or the ball. Called for every ball and every wave.
+   */
+  roll(avoid?: Vec) {
+    const r = this.rand;
+    const free = new Set(this.freeCells);
+    const cellFree = (c: number, row: number) => free.has(`${c},${row}`);
+    const center = (c: number, row: number) => ({ x: c * CELL + CELL / 2, y: row * CELL + CELL / 2 });
+    const clearOfBall = (p: Vec) => !avoid || Math.hypot(p.x - avoid.x, p.y - avoid.y) > 60;
+    const take = (c: number, row: number) => {
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) free.delete(`${c + dc},${row + dr}`);
+    };
+    const shuffled = [...free].map((k) => k.split(",").map(Number) as [number, number]).sort(() => r() - 0.5);
+
+    this.bumpers = [];
+    const wantB = 2 + Math.floor(r() * 2);
+    for (const [c, row] of shuffled) {
+      if (this.bumpers.length >= wantB) break;
+      // A bumper needs its four neighbors empty, so the ball can't wedge beside it.
+      if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
+      const p = center(c, row);
+      if (!clearOfBall(p)) continue;
+      this.bumpers.push({ ...p, r: 15, flash: 0, cool: 0 });
+      take(c, row);
+    }
+
+    this.ropes = [];
+    const wantR = 1 + Math.floor(r() * 2);
+    for (const [c, row] of shuffled) {
+      if (this.ropes.length >= wantR) break;
+      // Two or three cells long, flat or tipped one cell up or down.
+      const span = 2 + Math.floor(r() * 2);
+      const tip = Math.floor(r() * 3) - 1;
+      const cells: [number, number][] = [];
+      for (let i = 0; i <= span; i++) cells.push([c + i, row + Math.round((tip * i) / span)]);
+      if (!cells.every(([cc, rr]) => cellFree(cc, rr))) continue;
+      const a = center(c, row);
+      const b = center(c + span, row + tip);
+      if (!clearOfBall(a) || !clearOfBall(b) || !clearOfBall({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) continue;
+      this.ropes.push({ a, b, t: 0.5, nx: 0, ny: 1, bend: 0, since: 9 });
+      for (const [cc, rr] of cells) take(cc, rr);
+    }
+  }
+
+  /** A new twist for the next ball. Never the same one twice running. */
+  private rollTwist() {
+    let next = this.twist;
+    while (next === this.twist) next = TWISTS[Math.floor(this.rand() * TWISTS.length)];
+    this.twist = next;
   }
 
   get cracksLeft() {
@@ -349,7 +454,9 @@ export class Game {
     this.ballNo = 1;
     this.wave = 1;
     this.cracked = 0;
+    this.twist = TWISTS[0];
     this.build();
+    this.roll();
     this.say("Set the drop, then press Space");
   }
 
@@ -374,11 +481,19 @@ export class Game {
       if (b.cool > 0) b.cool -= dt;
     }
     for (const g of this.gates) if (g.flash > 0) g.flash -= dt;
+    for (const bp of this.bumpers) {
+      if (bp.flash > 0) bp.flash -= dt;
+      if (bp.cool > 0) bp.cool -= dt;
+    }
+    for (const rp of this.ropes) {
+      rp.since += dt;
+      rp.bend *= Math.exp(-5 * dt);
+    }
     if (this.gateCool > 0) this.gateCool -= dt;
 
     // The slider sweeps back and forth across the lower field.
     const s = this.slider;
-    s.x += s.vx * dt;
+    s.x += s.vx * this.twist.slider * dt;
     if (s.x < s.min) { s.x = s.min; s.vx = Math.abs(s.vx); }
     if (s.x > s.max) { s.x = s.max; s.vx = -Math.abs(s.vx); }
 
@@ -425,7 +540,9 @@ export class Game {
         } else {
           this.ballNo++;
           this.phase = "aim";
-          this.say(`Ball ${this.ballNo}: set the drop`);
+          this.roll();
+          this.rollTwist();
+          this.say(`Ball ${this.ballNo}: ${this.twist.name.toLowerCase()}`);
         }
       }
     }
@@ -449,7 +566,7 @@ export class Game {
 
   private moveBall(h: number) {
     const b = this.ball;
-    b.vy += GRAVITY * h;
+    b.vy += GRAVITY * this.twist.gravity * h;
     const sp = Math.hypot(b.vx, b.vy);
     if (sp > MAX_V) {
       b.vx *= MAX_V / sp;
@@ -495,6 +612,50 @@ export class Game {
       }
     }
 
+    for (const bp of this.bumpers) {
+      const dx = c.x - bp.x;
+      const dy = c.y - bp.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= BALL_R + bp.r || d === 0) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      this.bounce(nx, ny, BALL_R + bp.r - d, 0.8);
+      c.x = b.x;
+      c.y = b.y;
+      if (bp.cool <= 0) {
+        b.vx += nx * 320;
+        b.vy += ny * 320;
+        bp.flash = 0.15;
+        bp.cool = 0.1;
+        this.add(30);
+        this.events.push({ type: "bumper" });
+      }
+    }
+
+    for (const rp of this.ropes) {
+      const q = closestOnSegment(c, rp.a, rp.b);
+      const dx = c.x - q.x;
+      const dy = c.y - q.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= BALL_R + 2 || d === 0) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      // Springy, but it still keeps a little of the energy, so a ball can never bounce on it forever.
+      const impact = this.bounce(nx, ny, BALL_R + 2 - d, 0.9);
+      c.x = b.x;
+      c.y = b.y;
+      if (impact > 60) {
+        const len = Math.hypot(rp.b.x - rp.a.x, rp.b.y - rp.a.y);
+        rp.t = Math.hypot(q.x - rp.a.x, q.y - rp.a.y) / len;
+        rp.nx = -nx;
+        rp.ny = -ny;
+        rp.bend = Math.min(16, impact * 0.025);
+        rp.since = 0;
+        this.add(20);
+        this.events.push({ type: "rope", speed: impact });
+      }
+    }
+
     // The slider: a moving blocker, so its own speed carries into the bounce.
     const s = this.slider;
     const sh = circlePolygon(c, BALL_R, [
@@ -504,9 +665,18 @@ export class Game {
       { x: s.x, y: s.y + s.h },
     ]);
     if (sh) {
-      this.bounce(sh.nx, sh.ny, sh.depth, 0.55, { x: s.vx, y: 0 });
+      this.bounce(sh.nx, sh.ny, sh.depth, 0.55, { x: s.vx * this.twist.slider, y: 0 });
       c.x = b.x;
       c.y = b.y;
+      // A ball riding on top would go round forever: after a moment, tip it off the nearer end.
+      if (sh.ny < -0.7) this.rideT += h;
+      if (this.rideT > 0.8) {
+        b.vx = (b.x < s.x + s.w / 2 ? -1 : 1) * 220;
+        b.vy = -120;
+        this.rideT = 0;
+      }
+    } else if (b.y < s.y - 30 || b.y > s.y + 30) {
+      this.rideT = 0;
     }
 
     for (const p of this.paddles) {
@@ -548,7 +718,7 @@ export class Game {
   }
 
   private add(points: number) {
-    this.score += points;
+    this.score += Math.round(points * this.twist.mult);
   }
 
   private nextWave() {
@@ -559,6 +729,7 @@ export class Game {
     // Keep the ball where it is; only the blocks change.
     const ball = this.ball;
     this.build();
+    this.roll(ball);
     // Don't rebuild a block on top of the ball.
     for (const blk of this.blocks) {
       if (blk.kind !== "wall" && Math.hypot(blk.cx - ball.x, blk.cy - ball.y) < blk.size) blk.alive = false;

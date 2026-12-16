@@ -3,7 +3,7 @@
  * square score panel above a square launch panel. Everything is drawn in a fixed logical space
  * of W x H and scaled to fit.
  */
-import { BALL_R, BALLS_PER_GAME, FIELD, GUIDE_L, GUIDE_R, RAIL_Y, type Block, type Game, type Vec } from "./engine.ts";
+import { BALL_R, BALLS_PER_GAME, FIELD, GUIDE_L, GUIDE_R, RAIL_Y, type Block, type Bumper, type Game, type Rope, type Vec } from "./engine.ts";
 
 export const W = 1104;
 export const H = 744;
@@ -214,6 +214,77 @@ function drawBlock(ctx: CanvasRenderingContext2D, b: Block) {
   }
 }
 
+/** A round bumper: a split ring of four arcs around a solid core. */
+function drawBumper(ctx: CanvasRenderingContext2D, b: Bumper) {
+  const lit = b.flash > 0;
+  ctx.fillStyle = "#050506";
+  ctx.beginPath();
+  ctx.arc(b.x + 3, b.y + 3, b.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = lit ? C.text : "#1b1b1d";
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = lit ? C.yellow : "#cfcfd2";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Outer ring split into four arcs, turned a little each frame it is lit.
+  const turn = Math.PI / 4;
+  ctx.strokeStyle = lit ? C.text : C.yellow;
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r + 5, turn + (i * Math.PI) / 2 + 0.22, turn + ((i + 1) * Math.PI) / 2 - 0.22);
+    ctx.stroke();
+  }
+  ctx.save();
+  ctx.setLineDash([2, 3]);
+  ctx.strokeStyle = lit ? C.bg : C.mid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, b.r - 5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = lit ? C.bg : C.yellow;
+  ctx.fillRect(b.x - 3, b.y - 3, 6, 6);
+}
+
+/** A rope between two square posts. It bends where the ball hit it and wobbles back. */
+function drawRope(ctx: CanvasRenderingContext2D, r: Rope) {
+  const wob = r.bend * Math.cos(r.since * 30);
+  const m = {
+    x: r.a.x + (r.b.x - r.a.x) * r.t + r.nx * wob,
+    y: r.a.y + (r.b.y - r.a.y) * r.t + r.ny * wob,
+  };
+  const path = (dx: number, dy: number) => {
+    ctx.beginPath();
+    ctx.moveTo(r.a.x + dx, r.a.y + dy);
+    ctx.quadraticCurveTo(m.x + dx, m.y + dy, r.b.x + dx, r.b.y + dy);
+  };
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.setLineDash([3, 4]);
+  ctx.strokeStyle = C.mid;
+  ctx.lineWidth = 1;
+  path(0, 4);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = r.since < 0.15 ? C.yellow : C.text;
+  ctx.lineWidth = 2.5;
+  path(0, 0);
+  ctx.stroke();
+  ctx.restore();
+  for (const p of [r.a, r.b]) {
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(p.x - 6, p.y - 6, 12, 12);
+    ctx.strokeStyle = C.text;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(p.x - 6, p.y - 6, 12, 12);
+    ctx.fillStyle = C.yellow;
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  }
+}
+
 function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   const f = FIELD_BOX;
   ctx.fillStyle = C.panel;
@@ -300,6 +371,8 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   }
 
   for (const b of g.blocks) if (b.alive && b.kind !== "wall") drawBlock(ctx, b);
+  for (const r of g.ropes) drawRope(ctx, r);
+  for (const b of g.bumpers) drawBumper(ctx, b);
 
   // Slider.
   const s = g.slider;
@@ -428,6 +501,22 @@ function drawScore(ctx: CanvasRenderingContext2D, g: Game, title: string) {
   stat(ctx, x + PAD, sy, s, "ball", `${g.ballNo}/${BALLS_PER_GAME}`, g.phase === "aim");
   stat(ctx, x + PAD + s + gap, sy, s, "wave", String(g.wave));
   stat(ctx, x + PAD + 2 * (s + gap), sy, s, "cracked", String(g.cracked));
+
+  // This ball's twist.
+  const ty = y + 276;
+  label(ctx, "twist", x + PAD, ty, C.soft, 10);
+  ctx.fillStyle = g.twist.mult === 1 && g.twist.gravity === 1 && g.twist.slider === 1 ? C.soft : C.yellow;
+  ctx.font = `600 14px ${FONT}`;
+  ctx.textAlign = "left";
+  ctx.fillText(g.twist.name + (g.twist.mult !== 1 ? `  ×${g.twist.mult}` : ""), x + PAD + 58, ty + 1);
+  ctx.strokeStyle = C.dim;
+  ctx.lineWidth = 1;
+  ctx.save();
+  ctx.setLineDash([2, 4]);
+  ctx.beginPath();
+  ctx.moveTo(x + PAD, ty + 11); ctx.lineTo(x + size - PAD, ty + 11);
+  ctx.stroke();
+  ctx.restore();
 
   // Message strip.
   const my = y + size - PAD - 4;

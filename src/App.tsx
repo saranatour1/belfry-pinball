@@ -169,6 +169,12 @@ function HowTo() {
           <strong>Gates.</strong> A ball that goes into gate A comes out of gate B on the other side, and the other way around.
         </li>
         <li>
+          <strong>Bumpers and ropes.</strong> Round bumpers kick the ball away. Ropes strung between two posts give under the ball and spring it back. They land in new random spots for every ball and every wave.
+        </li>
+        <li>
+          <strong>Twists.</strong> Every ball after the first gets a random twist, shown in the score panel: double score, a light or heavy ball, or a fast or still slider. The harder twists score more.
+        </li>
+        <li>
           <strong>Steel and the slider.</strong> Steel blocks never break. The white bar above the paddles slides side to side and blocks the ball.
         </li>
       </ol>
