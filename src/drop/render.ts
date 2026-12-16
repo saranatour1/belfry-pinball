@@ -412,7 +412,7 @@ function drawTurbine(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.stroke();
   }
   ctx.restore();
-  label(ctx, "← wind", WIND.x1 - 40, WIND.y0 - 4, C.mid, 8, "right");
+  label(ctx, "← wind", WIND.x1 - 20, WIND.y1 + 11, C.mid, 8, "right");
   // Mast down to the floor of the stream.
   ctx.strokeStyle = C.mid;
   ctx.lineWidth = 2;
@@ -510,6 +510,9 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
   ctx.restore();
   label(ctx, "drain", FIELD / 2, FIELD - 22, C.mid, 9, "center");
 
+  // Slime sits under everything else, so gates and blocks stay readable on top of it.
+  for (const sl of g.slimes) drawSlime(ctx, sl, g.time, g.slimed && Math.hypot(g.ball.x - sl.x, g.ball.y - sl.y) < sl.r);
+
   // Transfer gates: hollow dashed squares, labeled.
   for (const gt of g.gates) {
     const s = gt.size / 2;
@@ -530,7 +533,6 @@ function drawField(ctx: CanvasRenderingContext2D, g: Game) {
     ctx.fillText(gt.label, gt.x, gt.y + 0.5);
   }
 
-  for (const sl of g.slimes) drawSlime(ctx, sl, g.time, g.slimed && Math.hypot(g.ball.x - sl.x, g.ball.y - sl.y) < sl.r);
   drawRamp(ctx, g);
   drawTurbine(ctx, g);
   for (const b of g.blocks) if (b.alive && b.kind !== "wall") drawBlock(ctx, b);

@@ -389,7 +389,7 @@ export class Game {
       side,
       px: side < 0 ? 206 : FIELD - 206,
       py: 528,
-      len: 66,
+      len: 72,
       r: 8,
       angle: a(rest),
       rest: a(rest),
@@ -456,6 +456,8 @@ export class Game {
     const shuffled = [...free].map((k) => k.split(",").map(Number) as [number, number]).sort(() => r() - 0.5);
 
     this.slimes = [...this.mapSlimes];
+    // Keep random extras off the wave's own slime.
+    for (const sl of this.mapSlimes) take(Math.floor(sl.x / CELL), Math.floor(sl.y / CELL));
     if (r() < 0.6) {
       for (const [c, row] of shuffled) {
         if (!cellFree(c, row) || !cellFree(c - 1, row) || !cellFree(c + 1, row) || !cellFree(c, row - 1) || !cellFree(c, row + 1)) continue;
@@ -702,13 +704,10 @@ export class Game {
       this.rampFrom = null;
       return;
     }
-    if (deg < R.from + 4) {
-      if (this.rampFrom === "top") this.rampRun();
-      else this.rampFrom = "left";
-    } else if (deg > R.to - 4) {
-      if (this.rampFrom === "left") this.rampRun();
-      else this.rampFrom = "top";
-    }
+    // A ball that drops straight into the lane counts from the end it is nearer.
+    if (this.rampFrom === null) this.rampFrom = deg < (R.from + R.to) / 2 ? "left" : "top";
+    if (deg < R.from + 4 && this.rampFrom === "top") this.rampRun();
+    else if (deg > R.to - 4 && this.rampFrom === "left") this.rampRun();
   }
 
   private rampRun() {
